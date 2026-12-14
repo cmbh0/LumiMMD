@@ -234,6 +234,11 @@ fun MainScreen(controller: SceneController, glView: View) {
         BoxSelectOverlay(controller)
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Keep background controls out of hit testing and accessibility while browsing.
+            if (route == "market") {
+                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller) { route = null } }
+                return@BoxWithConstraints
+            }
             val wide = maxWidth > maxHeight
             val fullHeight = maxHeight
             // 压在画面上的字：画面背景亮就用深紫色，暗就用白色
@@ -279,9 +284,7 @@ fun MainScreen(controller: SceneController, glView: View) {
 
             // 菜单卡片
             val r = route
-            if (r == "market") {
-                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller) { route = null } }
-            } else if (r != null) {
+            if (r != null) {
                 MenuCard(
                     controller, state, play, prefs, mcp, route = r, wide = wide, onRoute = { route = it },
                     onPick = pick, onPickFolder = pickDir,

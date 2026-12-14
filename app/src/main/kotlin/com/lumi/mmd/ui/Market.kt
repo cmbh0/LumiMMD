@@ -82,7 +82,7 @@ internal fun Market(controller: SceneController, close: () -> Unit) {
         if (copying) return@BackHandler
         if (queue.isNotEmpty()) discard() else if (web.canGoBack()) web.goBack() else close()
     }
-    Column(Modifier.fillMaxSize().background(ink.paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Column(Modifier.fillMaxSize().blockTouches().background(ink.paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             BareIcon(LumiIcons.ChevronLeft, "网页返回") { if (web.canGoBack()) web.goBack() else close() }
             Text("模之屋", modifier = Modifier.weight(1f), fontSize = 17.sp)
