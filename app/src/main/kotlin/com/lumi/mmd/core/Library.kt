@@ -131,6 +131,28 @@ class Library(private val context: Context) {
 
     fun totalBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
+    // Market imports
+    fun marketModels(file: File, name: String, progress: (String) -> Unit): List<LibraryItem> {
+        val dir = uniqueDir("模之屋-" + name.substringBeforeLast('.'))
+        try {
+            val magic = file.inputStream().use { it.read() == 80 && it.read() == 75 }
+            if (magic) {
+                unzip(file, dir, progress)
+                flatten(dir)
+            } else {
+                require(typeOf(name) in setOf(LibraryItem.TYPE_MMD_MODEL, LibraryItem.TYPE_OTHER_MODEL))
+                file.copyTo(File(dir, sanitize(name.substringBeforeLast('.')).take(60) + "." + name.substringAfterLast('.')))
+            }
+            // Downloaded bundles are data only.
+            dir.walkTopDown().filter { it.isFile && it.extension.equals("lua", true) }.forEach { check(it.delete()) }
+            return scan(dir.name).filter { it.type == LibraryItem.TYPE_MMD_MODEL || it.type == LibraryItem.TYPE_OTHER_MODEL }
+                .also { require(it.isNotEmpty()) }
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
+        }
+    }
+
     private fun uniqueDir(base: String): File {
         val clean = sanitize(base).ifBlank { "导入" }
         var dir = File(root, clean)
@@ -276,6 +298,7 @@ class Library(private val context: Context) {
     private fun unzip(zip: File, dir: File, progress: (String) -> Unit): Int {
         var count = 0
         ZipFile(zip, Charsets.ISO_8859_1).use { zf ->
+            require(zf.size() <= 30000) { "压缩包内文件过多" }
             val entries = zf.entries().toList()
             // 需要重新解码的名字（没有 UTF-8 标志的条目会原样落在 0..255）
             val raw = entries.map { e -> e.name.takeIf { n -> n.all { it.code < 256 } && n.any { it.code >= 128 } } }
@@ -284,21 +307,34 @@ class Library(private val context: Context) {
             var di = 0
             val canonicalRoot = dir.canonicalPath + File.separator
             var total = 0L
+            val buffer = ByteArray(65536)
             for ((i, e) in entries.withIndex()) {
                 var name = e.name
                 if (raw[i] != null) { name = decoded.getOrNull(di) ?: name; di++ }
                 name = name.replace('\\', '/')
                 if (e.isDirectory || name.endsWith("/")) continue
+                require(name.length <= 1024 && name.count { it == '/' } <= 64) { "压缩包路径过长" }
                 val safe = name.split('/').filter { it.isNotEmpty() && it != "." && it != ".." }.joinToString("/") { sanitize(it) }
                 if (safe.isEmpty()) continue
                 val dst = File(dir, safe)
                 if (!dst.canonicalPath.startsWith(canonicalRoot)) continue
                 if (e.size > MAX_ENTRY_BYTES) continue
                 dst.parentFile?.mkdirs()
-                zf.getInputStream(e).use { input -> dst.outputStream().use { o -> total += input.copyTo(o, 1 shl 16) } }
+                zf.getInputStream(e).use { input ->
+                    dst.outputStream().use { output ->
+                        var entryBytes = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            entryBytes += read
+                            total += read
+                            if (entryBytes > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) throw IOException("压缩包解压后过大")
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
                 count++
                 if (count % 20 == 0) progress("正在解压… $count 个文件（${total / (1024 * 1024)} MB）")
-                if (total > MAX_TOTAL_BYTES) throw IOException("压缩包解压后超过 ${MAX_TOTAL_BYTES / (1024 * 1024 * 1024)} GB")
             }
         }
         return count

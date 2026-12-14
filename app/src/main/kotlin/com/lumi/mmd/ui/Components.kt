@@ -110,19 +110,19 @@ class Ink(
 )
 
 /** 紫罗兰：整套界面的主色。深浅两档，浅的用在深色底上。 */
-val Violet = Color(0xFF7B4DFF)
-val VioletSoft = Color(0xFFB9A2FF)
+val Violet = Color(0xFF007A92)
+val VioletSoft = Color(0xFF68E5F4)
 
 /** 纸面：整套界面默认的样子（面板、菜单卡片、对话框）。带一点紫的白纸，墨色也偏紫。 */
 val PaperInk = Ink(
-    paper = Color(0xFFFBF9FF), text = Color(0xFF1C1730), muted = Color(0xFF6E6887), faint = Color(0xFFB8B2CE),
+    paper = Color(0xFFF6F8FC), text = Color(0xFF1C1730), muted = Color(0xFF6E6887), faint = Color(0xFFB8B2CE),
     line = Color(0x1F2B1A66), well = Color(0x0F5B3FD0), accent = Violet, onAccent = Color.White,
     warn = Color(0xFFB25E09), danger = Color(0xFFD23A2E), light = true,
 )
 
 /** 深色的工作台（设置里打开「深色界面」才用）：很深的紫黑色。 */
 val BenchInk = Ink(
-    paper = Color(0xFF15111F), text = Color(0xFFEFEBFA), muted = Color(0xFFA49DBB), faint = Color(0xFF625B79),
+    paper = Color(0xFF17191F), text = Color(0xFFEFEBFA), muted = Color(0xFFA49DBB), faint = Color(0xFF625B79),
     line = Color(0x2EC7B6FF), well = Color(0x17C7B6FF), accent = VioletSoft, onAccent = Color(0xFF1A1230),
     warn = Color(0xFFF5B544), danger = Color(0xFFFF6F66), light = false,
 )

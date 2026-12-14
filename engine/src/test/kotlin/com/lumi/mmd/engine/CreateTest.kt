@@ -18,6 +18,23 @@ import org.junit.Test
 
 /** 脚本自己造东西的那一层：画布贴图、网格、粒子物理（布 / 绳 / 液体 / 自己写的力）、刚体、查询。都不需要 GPU。 */
 class CreateTest {
+    @Test fun bakeMeshFreezesGeometryAndEnablesCollision() {
+        val h = Host()
+        h.start("""
+            local g = mesh.new{pos={0,5,0}, color={0.25,0.5,1,1}}
+            g:box(2,2,2)
+            local m = g:toModel("block")
+            assert(m.collision == "mesh")
+            g:resize(0)
+        """.trimIndent())
+        val block = h.scene.models.single()
+        assertEquals("block", block.name)
+        assertEquals(36, block.data.indices.size)
+        assertEquals(0.25f, block.data.materials.first().diffuse[0], 0.001f)
+        assertTrue((0 until block.data.vertexCount).all { block.data.positions[it*3+1] in 4f..6f })
+        assertNotNull(block.collisionMesh())
+    }
+
     private class Host : ScriptCallbacks {
         val scene = Scene()
         val log = ArrayList<String>()

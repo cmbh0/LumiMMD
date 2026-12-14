@@ -38,6 +38,62 @@ class ImportFlowTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val gl = Executors.newSingleThreadExecutor { r -> Thread(r, "fake-gl") }
     private lateinit var c: SceneController
+    @Test fun marketRejectsNonModelArchivesAndUnrelatedCookieHosts() {
+        start()
+        val market = com.lumi.mmd.core.MarketDownload
+        assertTrue(market.official("www.aplaybox.com"))
+        assertTrue(!market.official("notaplaybox.com"))
+        assertTrue(!market.official("aplaybox.com.example.org"))
+        val zip = File(context.cacheDir, "empty.zip")
+        ZipOutputStream(zip.outputStream()).use { out ->
+            out.putNextEntry(ZipEntry("readme.txt"))
+            out.write(1)
+            out.closeEntry()
+        }
+        val before = c.library.root.listFiles()!!.toSet()
+        assertTrue(runCatching { c.library.marketModels(zip, "empty.zip") {} }.isFailure)
+        assertEquals(before, c.library.root.listFiles()!!.toSet())
+    }
+
+    @Test fun marketBundleImportsModelsAndTexturesWithoutScripts() {
+        start()
+        val zip = File(context.cacheDir, "pack.zip")
+        val source = File(context.cacheDir, "demo.pmx")
+        writePmx(source, emptyList())
+        ZipOutputStream(zip.outputStream()).use { out ->
+            for (name in listOf("pack/demo.pmx", "pack/tex.png", "pack/init.LUA")) {
+                out.putNextEntry(ZipEntry(name))
+                out.write(source.readBytes())
+                out.closeEntry()
+            }
+        }
+        val item = c.library.marketModels(zip, "demo.zip") {}.single()
+        assertEquals("demo.pmx", item.name)
+        assertTrue(File(File(item.path).parentFile, "tex.png").isFile)
+        assertTrue(c.library.root.walk().none { it.extension.equals("lua", true) })
+    }
+
+    @Test fun luaModelSurvivesScriptStopAsPmx() {
+        start()
+        c.play.createScript("实体", """
+            local g = mesh.new{pos={0,5,0}}
+            g:box(2,2,2)
+            local model = g:toModel("block")
+        """.trimIndent())
+        await("临时模型") { c.state.value.models.any { it.transient } }
+        c.saveScriptModel(c.state.value.models.single().id)
+        await("实体副本") { c.state.value.models.any { !it.transient } }
+        c.play.setScriptEnabled(c.state.value.play.scripts.single().id, false)
+        await("清理临时模型") { c.state.value.models.size == 1 }
+        onGl {
+            val model = c.scene.models.single()
+            assertTrue(!model.transient)
+            assertTrue(model.data.sourceFile!!.isFile)
+            assertEquals(36, model.data.indices.size)
+            assertEquals(2, model.collision)
+        }
+    }
+
 
     @After fun tearDown() {
         if (::c.isInitialized) c.release()

@@ -67,6 +67,7 @@ private fun titleOf(route: String, state: UiState): String {
     val last = route.substringAfterLast('/')
     return when {
         route.isEmpty() -> "选项"
+        last == "create" -> "建模工作台"
         last == "cast" -> "角色"
         last == "clips" -> "动作与音乐"
         last == "script" -> "脚本与特效"
@@ -100,14 +101,13 @@ fun MenuCard(
     route: String, wide: Boolean, onRoute: (String?) -> Unit, onPick: (Int, Int) -> Unit, onPickFolder: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onRoute(null) } })
-    InkTheme(PaperInk) {
+    InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp), contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter) {
-            val shape = RoundedCornerShape(12.dp)
             // 正在写脚本时卡片放大：横屏占满整行（一行能多写些），竖屏占满键盘上面的地方
             var typing by remember { mutableStateOf(false) }
             Column(
                 (if (wide) (if (typing) Modifier.fillMaxWidth() else Modifier.width(344.dp)).fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight(if (typing) 1f else 0.56f))
-                    .clip(shape).background(ink.paper).border(HairWidth, ink.line, shape).blockTouches().semantics { contentDescription = "菜单卡片" },
+                    .glass(24, panel = true).blockTouches().semantics { contentDescription = "菜单卡片" },
             ) {
                 // 顶栏：返回（写着回到哪里）· 标题 · 关闭
                 Box(Modifier.fillMaxWidth().height(46.dp).bottomLine()) {
@@ -145,6 +145,21 @@ fun MenuCard(
                     } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp)) {
                         when {
                             route.isEmpty() -> RootSection(controller, state, prefs, mcp, go, close)
+                            last == "create" -> {
+                                if (state.models.isNotEmpty()) ListRow("编辑当前模型", icon = LumiIcons.Edit) {
+                                    controller.setMode(com.lumi.mmd.core.Modes.MESH)
+                                    close()
+                                }
+                                SectionTitle("从基础形状开始")
+                                var size by remember { mutableStateOf(6f) }
+                                var center by remember { mutableStateOf(5f) }
+                                LabeledSlider("尺寸", size, 0.1f..50f, step = 0.1f) { size = it }
+                                LabeledSlider("中心 Y", center, -25f..25f, step = 0.1f) { center = it }
+                                for ((label, shape) in listOf("立方体" to "box", "球体" to "sphere", "圆柱" to "cylinder",
+                                    "圆锥" to "cone", "圆环" to "torus", "平面" to "plane", "空白网格" to "empty")) {
+                                    ListRow(label, icon = LumiIcons.Cube) { controller.newModel(shape, size, center); close() }
+                                }
+                            }
                             last == "cast" -> CastSection(controller, state, go, close)
                             last == "clips" -> ClipsSection(controller, state, go, close, onPick)
                             last == "script" -> ScriptSection(controller, state, go, onPick)
@@ -188,6 +203,7 @@ private fun RootSection(controller: SceneController, state: UiState, prefs: Rend
     val lead = state.models.firstOrNull { it.id == state.selectedModel && it.skinned } ?: state.models.firstOrNull { it.skinned }
     val stage = state.models.firstOrNull { it.kind == ModelInstance.KIND_STAGE }
     val running = state.play.scripts.count { it.running }
+    ListRow("模型市场", icon = LumiIcons.Folder, value = "模之屋", chevron = true) { go("market") }
     ListRow("角色", icon = LumiIcons.Person, value = when (state.models.size) { 0 -> "还没有"; 1 -> state.models[0].name; else -> "${state.models.size} 个" }, chevron = true) { go("cast") }
     ListRow("动作与音乐", icon = LumiIcons.Play, value = listOfNotNull(lead?.motionFile?.takeIf { it.isNotEmpty() }, state.audioName.takeIf { it.isNotEmpty() }).joinToString(" · "), chevron = true) { go("clips") }
     ListRow("脚本与特效", icon = LumiIcons.Code, value = if (running > 0) "$running 个在运行" else "Lua", valueColor = if (running > 0) ink.accent else ink.muted, chevron = true) { go("script") }
@@ -214,6 +230,10 @@ private fun CastSection(controller: SceneController, state: UiState, go: (String
                 BareIcon(LumiIcons.Close, "移除 ${m.name}") { controller.removeModel(m.id) }
             },
         ) { controller.selectModel(m.id); go("m${m.id}") }
+        if (m.transient) ListRow("保存独立 PMX", icon = LumiIcons.Save, value = "停脚本后保留") {
+            controller.saveScriptModel(m.id)
+            close()
+        }
     }
     ListRow("添加模型", icon = LumiIcons.Plus, value = "从手机里选，或用导入过的", chevron = true) { go("pick${Slot.MODEL}") }
     ListRow("新建模型", icon = LumiIcons.NewFile, value = "从零建模") { controller.newModel("box"); close() }
@@ -445,7 +465,7 @@ private fun SettingsSection(controller: SceneController, state: UiState, p: Rend
     ListRow("资源库", icon = LumiIcons.Folder, value = "导入过的文件 · 删除", chevron = true) { go("library") }
     ListRow("新手教程", icon = LumiIcons.Help, value = "再看一遍") { controller.showTutorial(true); close() }
     ChoiceRow("屏幕方向", listOf("自动" to 0, "横屏" to 1, "竖屏" to 2), orientation) { controller.setOrientation(it) }
-    SwitchRow("深色界面", p.darkUi, hint = "默认是白底紫罗兰；打开后编辑面板换成深色。画面的背景在「舞台与背景」里换") { controller.updatePrefs(p.copy(darkUi = it)) }
+    SwitchRow("深色界面", p.darkUi, hint = "切换菜单与编辑面板的明暗。画面背景在「舞台与背景」里换") { controller.updatePrefs(p.copy(darkUi = it)) }
     LabeledSlider("视角", p.fov, 10f..90f, format = ::formatDegrees) { controller.updatePrefs(p.copy(fov = it)) }
     SectionTitle("画质")
     ChoiceRow("抗锯齿", listOf("关" to 1, "2x" to 2, "4x" to 4), if (p.msaa >= 4) 4 else if (p.msaa >= 2) 2 else 1) { controller.updatePrefs(p.copy(msaa = it)) }

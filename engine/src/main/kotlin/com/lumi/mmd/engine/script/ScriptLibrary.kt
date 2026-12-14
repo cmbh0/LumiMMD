@@ -267,6 +267,7 @@ canvas（自己画贴图）
   c:remove()
 
 mesh（自己搭网格：任何形状，每帧都能改）
+  g:toModel("名字") → 将三角网格定格为带网格碰撞的临时配件，隐藏原网格。在角色页保存独立 PMX 后可停脚本。
   local g = mesh.new{ texture=, color={r,g,b,a}, lit=true, additive=false, double_sided=true, transparent=false,
                       shine=0.2, glow=0, mode="triangles", point_size=6, auto_normals=false, visible=true,
                       pos={x,y,z}, rot={rx,ry,rz}, scale=1, model=m, bone="頭" }
@@ -359,6 +360,11 @@ end
     class Example(val name: String, val about: String, val source: String)
 
     val EXAMPLES: List<Example> = listOf(
+        Example("实体建模", "生成带网格碰撞的实体，在角色页保存为独立 PMX", """
+local g = mesh.new{ color={0.2,0.75,0.9,1}, pos={0,4,0} }
+g:box(6,3,4)
+local m = g:toModel("蓝晶台")
+""".trimIndent()),
         Example("呼吸和眨眼", "没有动作的模型也会微微起伏、眨眼，看起来是活的", """
 -- 呼吸和眨眼：给站着不动的角色加一点生气
 local m = scene.main()

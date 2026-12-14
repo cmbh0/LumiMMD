@@ -1,4 +1,5 @@
 package com.lumi.mmd.engine.script
+import com.lumi.mmd.engine.fx.bake
 
 import com.lumi.mmd.engine.anim.Motion
 import com.lumi.mmd.engine.fx.Anchor
@@ -1270,6 +1271,21 @@ internal class LuaApi(private val engine: ScriptEngine, private val script: Scri
         }
         mt.getters["count"] = { h -> n(meshOf(h).vertexCount) }
         mt.getters["triangles"] = { h -> n(meshOf(h).indexCount / 3) }
+        mt.method("toModel") { h, a ->
+            if (script.ownedModels.size >= MAX_OWNED) fail("一个脚本最多创建 $MAX_OWNED 个模型")
+            val source = meshOf(h)
+            val name = a.optjstring(1, "Lua 网格").take(80)
+            val mesh = try { source.bake(scene, name) } catch (e: IllegalArgumentException) {
+                fail(e.message ?: "无法转换网格")
+            }
+            val model = host.addModel(mesh.build().data, ModelInstance.KIND_ACCESSORY)
+            model.name = name
+            model.collision = ModelInstance.COLLISION_MESH
+            script.ownedModels.add(model.id)
+            source.visible = false
+            host.sceneChanged()
+            handle(model)
+        }
         mt.action("set") { h, a -> configureMesh(meshOf(h), a.checktable(1)) }
         mt.action("grid") { h, a -> meshOf(h).grid(a.checkint(1), a.checkint(2), a.f(3, 10f), a.f(4, 10f)) }
         mt.action("sphere") { h, a -> meshOf(h).sphere(a.f(1, 1f), a.optint(2, 24)) }

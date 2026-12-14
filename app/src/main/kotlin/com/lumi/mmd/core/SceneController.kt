@@ -1367,6 +1367,62 @@ class SceneController(private val context: Context) : McpHost {
     }
 
     fun notifyLibraryChanged() { _libraryVersion.value = _libraryVersion.value + 1 }
+    fun saveScriptModel(id: Int) = post {
+        val src = scene.findById(id)?.takeIf { it.transient } ?: return@post
+        val dir = File(library.root, "自建模型").apply { mkdirs() }
+        val base = sanitizeName(src.name).take(48).ifBlank { "Lua" }
+        var file = File(dir, "$base.pmx")
+        var index = 2
+        while (file.exists()) file = File(dir, "${base}_${index++}.pmx")
+        val pos = src.position.copyOf()
+        val rot = src.rotation.copyOf()
+        val scale = src.scale
+        val collision = src.collision
+        try {
+            // A clone may share ModelData with an imported character. Never retarget its source file.
+            PmxWriter.save(src.data, file)
+            notifyLibraryChanged()
+            loadModel(file.path, src.kind) { copy ->
+                if (copy != null) {
+                    pos.copyInto(copy.position)
+                    rot.copyInto(copy.rotation)
+                    copy.scale = scale
+                    copy.collision = collision
+                    copy.poseDirty = true
+                    scene.findById(id)?.visible = false
+                    editor.select(copy)
+                    dirty()
+                    toast("已保存 ${file.name}，临时模型已隐藏")
+                }
+            }
+        } catch (e: Exception) {
+            file.delete()
+            toast("保存失败：${describe(e)}")
+        }
+    }
+
+    internal fun importMarket(url: String, agent: String, name: String, slot: Int, received: File?) {
+        setLoading("正在下载模之屋资源…")
+        io.execute {
+            val items = try {
+                val temp = received ?: File.createTempFile("market-", ".part", context.cacheDir)
+                try {
+                    if (received == null) MarketDownload.fetch(url, agent, temp) { setLoading("已下载 $it MB") }
+                    library.marketModels(temp, name) { setLoading(it) }
+                } finally { temp.delete() }
+            } catch (e: Exception) {
+                toast("下载或解压失败，请检查登录和配布条件，或从手机导入 ZIP / PMX")
+                emptyList()
+            } finally {
+                setLoading("")
+            }
+            if (items.isNotEmpty()) {
+                notifyLibraryChanged()
+                placeImported(ImportResult(items, ""), slot, -1)
+            }
+        }
+    }
+
 
     /**
      * 从资源库里删掉一个文件。模型会连它的贴图一起删（它所在的包里没有别的东西时整包删掉）。
@@ -1484,7 +1540,12 @@ class SceneController(private val context: Context) : McpHost {
         io.execute { placeImported(ImportResult(listOf(LibraryItem(path, File(path).name, "", type, File(path).length())), ""), slot, targetId) }
     }
 
-    private fun kindForSlot(slot: Int): Int? = if (slot == Slot.STAGE) ModelInstance.KIND_STAGE else null
+    private fun kindForSlot(slot: Int): Int? = when (slot) {
+        Slot.STAGE -> ModelInstance.KIND_STAGE
+        Slot.ACCESSORY -> ModelInstance.KIND_ACCESSORY
+        Slot.CHARACTER -> ModelInstance.KIND_CHARACTER
+        else -> null
+    }
 
     private fun placeImported(result: ImportResult, slot: Int, targetId: Int) {
         val items = result.items
@@ -2499,7 +2560,7 @@ class SceneController(private val context: Context) : McpHost {
     }
 
     /** 新建一个模型并进入建模：shape = box / sphere / cylinder / cone / torus / plane / empty。 */
-    fun newModel(shape: String) = post {
+    fun newModel(shape: String, size: Float = 6f, centerY: Float = 5f) = post {
         var n = 1
         while (scene.models.any { it.name == "新模型$n" }) n++
         val em = EditMesh.createEmpty("新模型$n")
@@ -2507,7 +2568,7 @@ class SceneController(private val context: Context) : McpHost {
         m.name = "新模型$n"
         addModelGl(m, null)
         val s = beginMeshGl(m)
-        if (shape != "empty") addShapeGl(s, shape, floatArrayOf(0f, 5f, 0f), 6f)
+        if (shape != "empty") addShapeGl(s, shape, floatArrayOf(0f, centerY, 0f), size.coerceIn(0.1f, 100f))
         // 第一个模型：把镜头对准它
         s.model.updateWorldMatrix()
         if (!scene.cameraDriven && s.model.exactWorldBounds(bMin, bMax)) {

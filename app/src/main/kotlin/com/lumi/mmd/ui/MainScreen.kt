@@ -104,7 +104,7 @@ import kotlinx.coroutines.withContext
 /** 压在三维画面上的字：白色，靠上下两条很淡的渐变和文字阴影保证在亮背景上也看得清。 */
 val SceneInk = Ink(
     paper = Color(0x00000000), text = Color.White, muted = Color(0xC2F1ECFF), faint = Color(0x66F1ECFF),
-    line = Color(0x59E3D9FF), well = Color(0x33C7B6FF), accent = Color(0xFFCBBBFF), onAccent = Color(0xFF1A1230),
+    line = Color(0x59E3D9FF), well = Color(0x33C7B6FF), accent = Color(0xFF68E5F4), onAccent = Color(0xFF1A1230),
     warn = Color(0xFFF5B544), danger = Color(0xFFFF6F66), light = false,
 )
 
@@ -255,7 +255,7 @@ fun MainScreen(controller: SceneController, glView: View) {
                         controller, state, play, wide, showFps = prefs.showFps, mcp = mcp, barOpen = barOpen, onBar = { barOpen = it },
                         empty = state.models.isEmpty() && loading.isEmpty() && route == null && !tutorial,
                         onMenu = { route = "" }, onAdd = { pick(Slot.AUTO, -1) }, onHide = { hideUi = true },
-                        onEdit = {
+                        open = { route = it }, onEdit = {
                             when {
                                 state.models.isNotEmpty() -> controller.setMode(if (state.models.any { it.skinned }) Modes.BONE else Modes.MODEL)
                                 // 还没有模型，但轨道上已经有东西了（音乐、镜头、脚本）：直接进轨道
@@ -279,7 +279,9 @@ fun MainScreen(controller: SceneController, glView: View) {
 
             // 菜单卡片
             val r = route
-            if (r != null) {
+            if (r == "market") {
+                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller) { route = null } }
+            } else if (r != null) {
                 MenuCard(
                     controller, state, play, prefs, mcp, route = r, wide = wide, onRoute = { route = it },
                     onPick = pick, onPickFolder = pickDir,
@@ -323,9 +325,31 @@ internal fun parentRoute(route: String): String? = if (route.isEmpty()) null els
 // ============================================================================ 平时：干净的画面
 
 @Composable
+internal fun Modifier.glass(radius: Int = 24, panel: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val base = if (panel) ink.paper else onScene(Color(0xFF151C26), Color(0xFFF6FAFF))
+    val surface = Brush.verticalGradient(listOf(
+        base.copy(alpha = if (panel) .98f else .90f),
+        base.copy(alpha = if (panel) .975f else .71f),
+        base.copy(alpha = if (panel) .995f else .81f),
+    ))
+    val rim = Brush.linearGradient(listOf(Color.White.copy(.7f), ink.line, ink.accent.copy(.28f)))
+    return clip(shape).background(surface).border(1.dp, rim, shape)
+}
+
+@Composable
+private fun DockTool(icon: ImageVector, label: String, action: () -> Unit) {
+    Column(Modifier.width(48.dp).height(52.dp).clickable(onClick = action),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, null, Modifier.size(19.dp), tint = ink.text)
+        Text(label, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
 private fun HomeChrome(
     controller: SceneController, state: UiState, play: PlaybackUi, wide: Boolean, showFps: Boolean, mcp: McpUi, empty: Boolean,
-    barOpen: Boolean, onBar: (Boolean) -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onEdit: () -> Unit,
+    barOpen: Boolean, onBar: (Boolean) -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onEdit: () -> Unit, open: (String) -> Unit,
 ) {
     val lead = state.models.firstOrNull { it.id == state.selectedModel } ?: state.models.firstOrNull()
     val shadowed = TextStyle(shadow = sceneShadow())
@@ -353,6 +377,17 @@ private fun HomeChrome(
                 HSpace(4)
                 SolidButton("添加", Modifier.padding(top = 4.dp), icon = LumiIcons.Plus, fill = Violet, content = Color.White, onClick = onAdd)
             }
+            if (!empty && lead != null && !wide) {
+                Row(Modifier.padding(start = 10.dp, top = 4.dp).glass(18).padding(3.dp)) {
+                    for ((label, levels) in listOf("MMD 标准" to 0, "二阶卡通" to 2, "三阶卡通" to 3, "柔和分层" to 6)) {
+                        val active = state.style.cel == levels
+                        Text(label, Modifier.clip(RoundedCornerShape(50))
+                            .background(if (active) ink.accent else Color.Transparent)
+                            .clickable { controller.setCel(levels) }.padding(horizontal = 9.dp, vertical = 7.dp),
+                            color = if (active) ink.onAccent else ink.text, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (empty) {
                     Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp).widthIn(max = 340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -363,9 +398,25 @@ private fun HomeChrome(
                     }
                 }
             }
+            Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 8.dp, vertical = 4.dp)
+                .glass(21).horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp)) {
+                DockTool(LumiIcons.Folder, "市场") { open("market") }
+                DockTool(LumiIcons.Person, "模型") { open("cast") }
+                DockTool(LumiIcons.Cube, "建模") { open("create") }
+                DockTool(LumiIcons.Code, "脚本") { open("script") }
+                DockTool(LumiIcons.Sun, "灯光") { open("look") }
+                DockTool(LumiIcons.Camera, "相机") { controller.setMode(Modes.CAMERA) }
+                DockTool(LumiIcons.Plane, "场景") { open("stage") }
+                DockTool(LumiIcons.Tracks, "轨道") { controller.setMode(Modes.CLIPS) }
+                if (lead != null) {
+                    DockTool(LumiIcons.Palette, "材质") { controller.selectModel(lead.id); controller.setMode(Modes.MESH) }
+                    DockTool(LumiIcons.Bone, "骨骼") { controller.setMode(Modes.BONE) }
+                    DockTool(LumiIcons.Person, "表情") { controller.setMode(Modes.MORPH) }
+                }
+            }
             if (barOpen) {
                 // 展开的播放条：进度线 + 循环 / 速度
-                Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).glass().padding(horizontal = 4.dp)) {
                     if (!wide) Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) { ViewWords(controller, state) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放", size = 46.dp, iconSize = 20.dp) { controller.togglePlay() }
@@ -378,7 +429,7 @@ private fun HomeChrome(
                 }
             } else {
                 // 平时：左下一颗播放钮（带时间，点时间展开），右下是操控和隐藏界面
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).glass().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val pill = RoundedCornerShape(50)
                     Row(Modifier.clip(pill).background(onScene(Color(0x66120C24), Color(0xCCFFFFFF))).border(HairWidth, onScene(Color(0x4DE3D9FF), Color(0x402B1A66)), pill), verticalAlignment = Alignment.CenterVertically) {
                         BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放", size = 42.dp, iconSize = 18.dp) { controller.togglePlay() }
@@ -390,7 +441,8 @@ private fun HomeChrome(
                             Icon(LumiIcons.ChevronUp, null, Modifier.size(13.dp), tint = ink.muted)
                         }
                     }
-                    Spacer(Modifier.weight(1f))
+                    if (play.maxFrame > 0) Scrubber(controller, play, Modifier.weight(1f).padding(horizontal = 8.dp), "快速定位")
+                    else Spacer(Modifier.weight(1f))
                     BareIcon(LumiIcons.Gamepad, "操控模式", size = 44.dp, iconSize = 20.dp) { controller.play.setControl(true) }
                     BareIcon(LumiIcons.Fullscreen, "隐藏界面", size = 44.dp, onClick = onHide)
                 }
@@ -401,13 +453,13 @@ private fun HomeChrome(
 
 /** 进度线：拖动就是跳帧。 */
 @Composable
-private fun Scrubber(controller: SceneController, play: PlaybackUi, modifier: Modifier = Modifier) {
+private fun Scrubber(controller: SceneController, play: PlaybackUi, modifier: Modifier = Modifier, label: String = "进度") {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val max = play.maxFrame.coerceAtLeast(1).toFloat()
     LumiSlider(
         value = (dragging ?: play.frame).coerceIn(0f, max), valueRange = 0f..max, enabled = play.maxFrame > 0,
         onValueChange = { dragging = it; controller.seekFrame(it.roundToInt()) }, onValueChangeFinished = { dragging = null },
-        modifier = modifier.height(34.dp).semantics { contentDescription = "进度" },
+        modifier = modifier.height(34.dp).semantics { contentDescription = label },
     )
 }
 

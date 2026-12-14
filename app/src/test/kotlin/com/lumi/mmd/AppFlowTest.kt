@@ -181,7 +181,12 @@ class AppFlowTest {
         controller = newController()
         val view = if (backdropPng != null && backdropPng.isFile) {
             ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(BitmapFactory.decodeFile(backdropPng.path)) }
-        } else View(context).apply { setBackgroundColor(0xFFEDE8FF.toInt()) }
+        } else View(context).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF525D70.toInt(), 0xFF1B1F29.toInt()),
+            )
+        }
         backdrop = view
         rule.setContent { TestRoot { MainScreen(controller, view) } }
         settle()
@@ -606,6 +611,23 @@ class AppFlowTest {
         onGl { m2.boneWorldPosition(head, bent2, 0) }
         assertEquals("恢复后的动作和原来一样", bent[0], bent2[0], 1e-3f)
         m = m2
+    }
+
+    // Home shortcuts
+    @Test fun dockAndMarket() = guarded("dock") {
+        start()
+        skipTutorial()
+        tapText("市场")
+        rule.onNodeWithText("模之屋").assertExists()
+        tapText("配件")
+        tapText("场景")
+        tapIcon("关闭市场")
+        tapText("建模")
+        rule.onNodeWithText("建模工作台").assertExists()
+        shot("dock_create")
+        tapText("圆环")
+        assertTrue(controller.mesh.value.active)
+        assertTrue(controller.mesh.value.faces > 100)
     }
 
     @Test fun modelling() = guarded("mesh") {

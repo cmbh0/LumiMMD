@@ -107,6 +107,8 @@ object Slot {
     /** 作为新的一段接在轨道最后（而不是换掉当前那段）。 */
     const val CLIP = 8
     const val SCRIPT = 9
+    const val ACCESSORY = 10
+    const val CHARACTER = 11
 }
 
 /** 模型的贴图没有跟着一起导入：请用户选一种办法把它们找回来。 */
@@ -303,7 +305,7 @@ data class RenderPrefs(
     val vignette: Float = 0f,
     val maxTexture: Int = 2048,
     val physicsHz: Int = 60,
-    val background: Int = 0,
+    val background: Int = Backgrounds.STUDIO,
     val lightX: Float = -0.5f,
     val lightY: Float = -1f,
     val lightZ: Float = 0.5f,
@@ -311,21 +313,23 @@ data class RenderPrefs(
     val fov: Float = 30f,
     val showFps: Boolean = true,
     val stageLight: Boolean = true,
-    /** 编辑面板用深色（默认是白底紫罗兰）。 */
-    val darkUi: Boolean = false,
+    /** 编辑面板用深色。 */
+    val darkUi: Boolean = true,
 )
 
 /** 背景预设：上、下两种颜色。 */
 object Backgrounds {
-    // 第 0 个是默认的：以前是深色的「紫夜」，现在是浅色的「浅紫」（紫夜挪到了最后）。
-    // 这样没有特意换过背景的人，升级之后跟着变成浅色；特意选了别的背景的人不受影响。
-    val names = listOf("浅紫", "灰", "白", "黑", "天蓝", "暖阳", "绿幕", "紫夜")
+    // 保留旧工程里的背景序号。
+    const val STUDIO = 8
+    val names = listOf("浅紫", "灰", "白", "黑", "天蓝", "暖阳", "绿幕", "紫夜", "摄影棚")
     val top = listOf(
         floatArrayOf(0.886f, 0.858f, 0.992f), floatArrayOf(0.42f, 0.43f, 0.45f), floatArrayOf(1f, 1f, 1f), floatArrayOf(0f, 0f, 0f),
-        floatArrayOf(0.36f, 0.62f, 0.92f), floatArrayOf(0.98f, 0.78f, 0.56f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0.185f, 0.145f, 0.30f))
+        floatArrayOf(0.36f, 0.62f, 0.92f), floatArrayOf(0.98f, 0.78f, 0.56f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0.185f, 0.145f, 0.30f),
+        floatArrayOf(0.32f, 0.365f, 0.44f))
     val bottom = listOf(
         floatArrayOf(0.976f, 0.968f, 1f), floatArrayOf(0.26f, 0.27f, 0.29f), floatArrayOf(0.92f, 0.93f, 0.95f), floatArrayOf(0f, 0f, 0f),
-        floatArrayOf(0.82f, 0.90f, 0.98f), floatArrayOf(0.96f, 0.90f, 0.82f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0.055f, 0.045f, 0.10f))
+        floatArrayOf(0.82f, 0.90f, 0.98f), floatArrayOf(0.96f, 0.90f, 0.82f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0.055f, 0.045f, 0.10f),
+        floatArrayOf(0.105f, 0.122f, 0.16f))
 
     /** 这个背景是不是亮的（压在画面上的字据此用深色还是白色）。 */
     fun isLight(index: Int): Boolean {
