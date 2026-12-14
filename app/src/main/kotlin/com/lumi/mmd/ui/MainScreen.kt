@@ -16,7 +16,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -104,7 +106,7 @@ import kotlinx.coroutines.withContext
 /** 压在三维画面上的字：白色，靠上下两条很淡的渐变和文字阴影保证在亮背景上也看得清。 */
 val SceneInk = Ink(
     paper = Color(0x00000000), text = Color.White, muted = Color(0xC2F1ECFF), faint = Color(0x66F1ECFF),
-    line = Color(0x59E3D9FF), well = Color(0x33C7B6FF), accent = Color(0xFF68E5F4), onAccent = Color(0xFF1A1230),
+    line = Color(0x59E3D9FF), well = Color(0x33C7B6FF), accent = Color(0xFF80EBD7), onAccent = Color(0xFF1A1230),
     warn = Color(0xFFF5B544), danger = Color(0xFFFF6F66), light = false,
 )
 
@@ -143,16 +145,13 @@ private fun Context.findActivity(): Activity? {
 }
 
 /**
- * 主界面。写法参照 Reze Design：
- *  - 平时画面占满整个屏幕，上面只有一行字（菜单、场景名、「添加」），下面只有一条播放线；
- *  - 所有设置都收在左上角的菜单里：一张纸面卡片，里面是一行行的列表，点一行往里进一层；
- *  - 要摆姿势、打关键帧、建模时才进「编辑」，这时才出现工具面板和时间轴，点「完成」回到干净的画面。
- * 横屏时卡片和工具面板靠边放，竖屏时放在下半屏，模型始终露在外面。
+ * 原生首页和编辑器共用同一渲染视图，返回首页不重建场景。
+ * 横屏将属性放在右侧，竖屏由用户拖动面板调节高度。
  *
  * @param glView 渲染视图。这里只把它当作普通的 View 放在最底层，方便在没有 GPU 的环境（界面测试）里换成占位视图。
  */
 @Composable
-fun MainScreen(controller: SceneController, glView: View) {
+fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     val state by controller.state.collectAsState()
     val play by controller.playback.collectAsState()
     val prefs by controller.prefs.collectAsState()
@@ -166,7 +165,15 @@ fun MainScreen(controller: SceneController, glView: View) {
     val modelChoice by controller.modelChoice.collectAsState()
     /** 菜单卡片停在哪一层：null = 没打开，"" = 第一层。 */
     var route by remember { mutableStateOf<String?>(null) }
+    var home by rememberSaveable { mutableStateOf(true) }
     var hideUi by remember { mutableStateOf(false) }
+    LaunchedEffect(incoming) {
+        if (incoming > 0) {
+            home = false
+            hideUi = false
+            route = null
+        }
+    }
     var showTimeline by rememberSaveable { mutableStateOf(false) }
     var showPanel by rememberSaveable { mutableStateOf(true) }
     /** 底下的播放条平时收着，只留一颗播放钮；点一下才展开成带进度线的一整条。 */
@@ -197,13 +204,20 @@ fun MainScreen(controller: SceneController, glView: View) {
         }
     }
     val bench = state.mode != Modes.VIEW
-    BackHandler(enabled = route != null || hideUi || bench || control.on || barOpen) {
+    val goHome = {
+        if (play.playing) controller.togglePlay()
+        barOpen = false
+        home = true
+    }
+    BackHandler(enabled = !home || route != null || tutorial) {
         when {
+            tutorial -> controller.showTutorial(false)
             route != null -> route = if (route.isNullOrEmpty()) null else parentRoute(route!!)
             hideUi -> hideUi = false
             bench -> controller.setMode(Modes.VIEW)
             control.on -> controller.play.setControl(false)
-            else -> barOpen = false
+            barOpen -> barOpen = false
+            else -> goHome()
         }
     }
 
@@ -211,7 +225,10 @@ fun MainScreen(controller: SceneController, glView: View) {
     var pickSlot by remember { mutableIntStateOf(Slot.AUTO) }
     var pickTarget by remember { mutableIntStateOf(-1) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) controller.addFiles(uris, slot = pickSlot, targetId = pickTarget)
+        if (uris.isNotEmpty()) {
+            home = false
+            controller.addFiles(uris, slot = pickSlot, targetId = pickTarget)
+        }
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) controller.addFiles(listOf(uri), tree = true)
@@ -236,7 +253,7 @@ fun MainScreen(controller: SceneController, glView: View) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Keep background controls out of hit testing and accessibility while browsing.
             if (route == "market") {
-                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller) { route = null } }
+                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller, onImport = { home = false }) { route = null } }
                 return@BoxWithConstraints
             }
             val wide = maxWidth > maxHeight
@@ -244,6 +261,12 @@ fun MainScreen(controller: SceneController, glView: View) {
             // 压在画面上的字：画面背景亮就用深紫色，暗就用白色
             val sceneInk = if (SceneTone.light) SceneInkDay else SceneInk
             when {
+                home -> InkTheme(BenchInk) {
+                    StudioHome(controller, state, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
+                        if (it != "market" && it != "settings") home = false
+                        route = it
+                    }
+                }
                 hideUi -> InkTheme(sceneInk) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
@@ -260,33 +283,36 @@ fun MainScreen(controller: SceneController, glView: View) {
                         controller, state, play, wide, showFps = prefs.showFps, mcp = mcp, barOpen = barOpen, onBar = { barOpen = it },
                         empty = state.models.isEmpty() && loading.isEmpty() && route == null && !tutorial,
                         onMenu = { route = "" }, onAdd = { pick(Slot.AUTO, -1) }, onHide = { hideUi = true },
-                        open = { route = it }, onEdit = {
+                        onHome = goHome, open = { route = it }, onEdit = {
                             when {
                                 state.models.isNotEmpty() -> controller.setMode(if (state.models.any { it.skinned }) Modes.BONE else Modes.MODEL)
                                 // 还没有模型，但轨道上已经有东西了（音乐、镜头、脚本）：直接进轨道
                                 state.play.lanes.any { it.clips.isNotEmpty() } -> controller.setMode(Modes.CLIPS)
-                                else -> controller.toast("先点右上角的「添加」放一个模型进来（想从零建模：菜单 → 角色 → 新建模型）")
+                                else -> controller.toast("点 ＋ 导入模型，或从底部「建模」开始")
                             }
                         },
                     )
                 }
                 else -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
                     BenchChrome(
-                        controller, state, play, meshUi, wide, panelHeight = fullHeight * 0.36f, showFps = prefs.showFps, mcp = mcp,
+                        controller, state, play, meshUi, wide, available = fullHeight, showFps = prefs.showFps, mcp = mcp,
                         showTimeline = showTimeline, showPanel = showPanel, onTimeline = { showTimeline = !showTimeline }, onPanel = { showPanel = !showPanel },
-                        onMenu = { route = it }, onPick = pick, tracksHeight = if (wide) (fullHeight * 0.44f).coerceAtLeast(150.dp) else fullHeight * 0.40f,
+                        onMenu = { route = it }, onPick = pick, tracksHeight = if (wide) (fullHeight * .39f).coerceAtLeast(150.dp) else (fullHeight * .30f).coerceIn(180.dp, 310.dp),
                     )
                 }
             }
 
             // 脚本放在屏幕上的字幕和按钮（编辑时不显示，免得盖住面板）
-            if (!bench) ScriptOverlay(controller, overlay)
+            if (!home && !bench) ScriptOverlay(controller, overlay)
 
             // 菜单卡片
             val r = route
             if (r != null) {
                 MenuCard(
-                    controller, state, play, prefs, mcp, route = r, wide = wide, onRoute = { route = it },
+                    controller, state, play, prefs, mcp, route = r, wide = wide, onRoute = {
+                        if (home && it != null && it != "settings") home = false
+                        route = it
+                    },
                     onPick = pick, onPickFolder = pickDir,
                 )
             }
@@ -330,14 +356,16 @@ internal fun parentRoute(route: String): String? = if (route.isEmpty()) null els
 @Composable
 internal fun Modifier.glass(radius: Int = 24, panel: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    val base = if (panel) ink.paper else onScene(Color(0xFF151C26), Color(0xFFF6FAFF))
+    val base = if (panel) ink.paper else onScene(Color(0xFF121923), Color(0xFFF6FAFF))
     val surface = Brush.verticalGradient(listOf(
         base.copy(alpha = if (panel) .98f else .90f),
         base.copy(alpha = if (panel) .975f else .71f),
         base.copy(alpha = if (panel) .995f else .81f),
     ))
-    val rim = Brush.linearGradient(listOf(Color.White.copy(.7f), ink.line, ink.accent.copy(.28f)))
-    return clip(shape).background(surface).border(1.dp, rim, shape)
+    val rim = Brush.linearGradient(listOf(Color.White.copy(.38f), ink.line.copy(.06f), ink.accent.copy(.18f)))
+    return clip(shape).background(surface)
+        .background(Brush.verticalGradient(0f to Color.White.copy(.09f), .32f to Color.Transparent, 1f to Color.Transparent))
+        .border(.8.dp, rim, shape)
 }
 
 @Composable
@@ -352,7 +380,7 @@ private fun DockTool(icon: ImageVector, label: String, action: () -> Unit) {
 @Composable
 private fun HomeChrome(
     controller: SceneController, state: UiState, play: PlaybackUi, wide: Boolean, showFps: Boolean, mcp: McpUi, empty: Boolean,
-    barOpen: Boolean, onBar: (Boolean) -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onEdit: () -> Unit, open: (String) -> Unit,
+    barOpen: Boolean, onBar: (Boolean) -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onEdit: () -> Unit, open: (String) -> Unit, onHome: () -> Unit,
 ) {
     val lead = state.models.firstOrNull { it.id == state.selectedModel } ?: state.models.firstOrNull()
     val shadowed = TextStyle(shadow = sceneShadow())
@@ -361,10 +389,10 @@ private fun HomeChrome(
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp).background(Brush.verticalGradient(listOf(onScene(Color(0x800B0618), Color(0xB3FBF9FF)), Color.Transparent))))
         if (barOpen) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(116.dp).background(Brush.verticalGradient(listOf(Color.Transparent, onScene(Color(0x8C0B0618), Color(0xCCFBF9FF))))))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, top = 2.dp), verticalAlignment = Alignment.Top) {
-                BareIcon(LumiIcons.Menu, "菜单", size = 46.dp, iconSize = 20.dp, onClick = onMenu)
-                Column(Modifier.weight(1f).padding(top = 8.dp, start = 2.dp, end = 8.dp)) {
-                    Text(lead?.name ?: "Lumi MMD", fontSize = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadowed)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                BareIcon(LumiIcons.ChevronLeft, "返回首页", Modifier.glass(), size = 42.dp, iconSize = 20.dp, onClick = onHome)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(lead?.name ?: "Lumi MMD", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadowed)
                     val facts = ArrayList<String>()
                     if (state.models.size > 1) facts.add("${state.models.size} 个模型")
                     lead?.motionFile?.takeIf { it.isNotEmpty() }?.let { facts.add(it.substringBeforeLast('.')) }
@@ -375,13 +403,15 @@ private fun HomeChrome(
                     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 10.5.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadowed)
                     if (mcp.running) Text(if (mcp.calls > 0) "AI：${mcp.lastCall}（${mcp.calls}）" else "AI 操作已开启", fontSize = 10.5.sp, color = ink.accent, maxLines = 1, style = shadowed)
                 }
-                if (state.canUndo) BareIcon(LumiIcons.Undo, "撤销", size = 42.dp) { controller.undo() }
-                BareIcon(LumiIcons.Edit, "编辑", size = 42.dp, onClick = onEdit)
-                HSpace(4)
-                SolidButton("添加", Modifier.padding(top = 4.dp), icon = LumiIcons.Plus, fill = Violet, content = Color.White, onClick = onAdd)
+                Row(Modifier.glass().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (state.canUndo) BareIcon(LumiIcons.Undo, "撤销") { controller.undo() }
+                    BareIcon(LumiIcons.Plus, "添加", iconSize = 21.dp, tint = ink.accent, onClick = onAdd)
+                    BareIcon(LumiIcons.Edit, "编辑", onClick = onEdit)
+                    BareIcon(LumiIcons.More, "菜单", iconSize = 22.dp, onClick = onMenu)
+                }
             }
             if (!empty && lead != null && !wide) {
-                Row(Modifier.padding(start = 10.dp, top = 4.dp).glass(18).padding(3.dp)) {
+                Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 10.dp).glass(20).horizontalScroll(rememberScrollState()).padding(3.dp)) {
                     for ((label, levels) in listOf("MMD 标准" to 0, "二阶卡通" to 2, "三阶卡通" to 3, "柔和分层" to 6)) {
                         val active = state.style.cel == levels
                         Text(label, Modifier.clip(RoundedCornerShape(50))
@@ -396,25 +426,28 @@ private fun HomeChrome(
                     Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp).widthIn(max = 340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("场景还是空的", fontSize = 21.sp, fontWeight = FontWeight.Medium, style = shadowed)
                         VSpace(8)
-                        Text("点右上角的「添加」选文件：模型（.pmx，或者整个 zip）、动作、镜头、音乐、脚本，可以一次选好几个，应用会把它们各自放好。",
+                        Text("点右上角 ＋ 导入文件，或从下方开始建模。",
                             fontSize = 12.5.sp, color = ink.muted, textAlign = TextAlign.Center, lineHeight = 19.sp, style = shadowed)
                     }
                 }
             }
             Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 8.dp, vertical = 4.dp)
                 .glass(21).horizontalScroll(rememberScrollState()).padding(horizontal = 5.dp)) {
-                DockTool(LumiIcons.Folder, "市场") { open("market") }
+                if (lead == null) DockTool(LumiIcons.Globe, "市场") { open("market") }
                 DockTool(LumiIcons.Person, "模型") { open("cast") }
                 DockTool(LumiIcons.Cube, "建模") { open("create") }
-                DockTool(LumiIcons.Code, "脚本") { open("script") }
+                if (lead != null) {
+                    DockTool(LumiIcons.Bone, "骨骼") { controller.setMode(Modes.BONE) }
+                    DockTool(LumiIcons.Face, "表情") { controller.setMode(Modes.MORPH) }
+                }
                 DockTool(LumiIcons.Sun, "灯光") { open("look") }
                 DockTool(LumiIcons.Camera, "相机") { controller.setMode(Modes.CAMERA) }
-                DockTool(LumiIcons.Plane, "场景") { open("stage") }
+                DockTool(LumiIcons.Layers, "场景") { open("stage") }
                 DockTool(LumiIcons.Tracks, "轨道") { controller.setMode(Modes.CLIPS) }
+                DockTool(LumiIcons.Code, "脚本") { open("script") }
                 if (lead != null) {
                     DockTool(LumiIcons.Palette, "材质") { controller.selectModel(lead.id); controller.setMode(Modes.MESH) }
-                    DockTool(LumiIcons.Bone, "骨骼") { controller.setMode(Modes.BONE) }
-                    DockTool(LumiIcons.Person, "表情") { controller.setMode(Modes.MORPH) }
+                    DockTool(LumiIcons.Globe, "市场") { open("market") }
                 }
             }
             if (barOpen) {
@@ -434,7 +467,7 @@ private fun HomeChrome(
                 // 平时：左下一颗播放钮（带时间，点时间展开），右下是操控和隐藏界面
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).glass().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val pill = RoundedCornerShape(50)
-                    Row(Modifier.clip(pill).background(onScene(Color(0x66120C24), Color(0xCCFFFFFF))).border(HairWidth, onScene(Color(0x4DE3D9FF), Color(0x402B1A66)), pill), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.clip(pill), verticalAlignment = Alignment.CenterVertically) {
                         BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放", size = 42.dp, iconSize = 18.dp) { controller.togglePlay() }
                         Row(
                             Modifier.clip(pill).clickable { onBar(true) }.padding(start = 2.dp, end = 12.dp).height(42.dp).semantics(mergeDescendants = true) { contentDescription = "展开播放条" },
@@ -494,23 +527,23 @@ private fun SpeedWord(controller: SceneController, state: UiState) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BenchChrome(
-    controller: SceneController, state: UiState, play: PlaybackUi, meshUi: MeshUi, wide: Boolean, panelHeight: Dp, showFps: Boolean, mcp: McpUi,
+    controller: SceneController, state: UiState, play: PlaybackUi, meshUi: MeshUi, wide: Boolean, available: Dp, showFps: Boolean, mcp: McpUi,
     showTimeline: Boolean, showPanel: Boolean, onTimeline: () -> Unit, onPanel: () -> Unit, onMenu: (String) -> Unit,
     onPick: (Int, Int) -> Unit, tracksHeight: Dp,
 ) {
     val tracks = state.mode == Modes.CLIPS
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        // 顶上一行：完成 · 工具 · 撤销 / 面板开关
-        Row(Modifier.fillMaxWidth().height(44.dp).background(ink.paper).blockTouches().bottomLine(), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(LumiIcons.Menu, "菜单", size = 40.dp) { onMenu("") }
-            Row(
-                Modifier.fillMaxHeight().clickable { controller.setMode(Modes.VIEW) }.padding(start = 4.dp, end = 10.dp).semantics(mergeDescendants = true) { contentDescription = "完成" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(LumiIcons.ChevronLeft, null, Modifier.size(15.dp), tint = ink.text)
-                Text("完成", Modifier.padding(start = 3.dp), fontSize = 13.sp)
-            }
-            BarSep()
+    val density = LocalDensity.current
+    var heightFraction by rememberSaveable { mutableStateOf(.245f) }
+    val limit = if (showTimeline) .40f else .53f
+    val minHeight = if (state.mode == Modes.BONE) 182.dp else 136.dp
+    val sheetHeight = (available * heightFraction).coerceAtLeast(minHeight).coerceAtMost(available * limit)
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 8.dp, vertical = 5.dp)) {
+        Row(Modifier.fillMaxWidth().height(44.dp).glass(24, panel = true).blockTouches().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("完成", Modifier.clip(RoundedCornerShape(50)).clickable { controller.setMode(Modes.VIEW) }
+                .semantics { contentDescription = "完成" }.padding(horizontal = 9.dp, vertical = 10.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ink.accent)
             // 竖屏放不下六个词：这一行可以左右滑，没露出来的那一侧淡出；选中的词总会滑到看得见的地方
             val wordScroll = rememberScrollState()
             Row(Modifier.weight(1f).fadeEdges(wordScroll).horizontalScroll(wordScroll), verticalAlignment = Alignment.CenterVertically) {
@@ -527,27 +560,47 @@ private fun BenchChrome(
                 IconBtn(LumiIcons.Timeline, "时间轴", selected = showTimeline, onClick = onTimeline)
                 IconBtn(LumiIcons.PanelRight, "操作面板", selected = showPanel, onClick = onPanel)
             }
-            HSpace(4)
+            IconBtn(LumiIcons.More, "菜单") { onMenu("") }
         }
         if (tracks) {
             // 轨道：画面在上，下面一整块是轨道
             Box(Modifier.weight(1f).fillMaxWidth()) { ViewportOverlay(controller, state, play, meshUi, showFps, mcp) }
-            ClipTracks(controller, state, play, Modifier.fillMaxWidth().height(tracksHeight), onPick, onMenu)
+            ClipTracks(controller, state, play, Modifier.fillMaxWidth().height(tracksHeight).clip(RoundedCornerShape(20.dp)), onPick, onMenu)
         } else if (wide) {
             // 横屏：工具面板占满右边一条，时间轴只垫在画面下面（屏幕本来就矮，不能再压缩面板）
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth()) { ViewportOverlay(controller, state, play, meshUi, showFps, mcp) }
-                    if (showTimeline) TimelinePanel(controller, state, play, Modifier.fillMaxWidth().height(118.dp))
+                    if (showTimeline) TimelinePanel(controller, state, play, Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(18.dp)))
                 }
-                if (showPanel) EditPanel(controller, state, play, meshUi, Modifier.width(236.dp).fillMaxHeight(), onMenu)
+                if (showPanel) EditPanel(controller, state, play, meshUi, Modifier.padding(start = 6.dp, top = 6.dp).width(220.dp).fillMaxHeight().glass(21, panel = true), onMenu)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) { ViewportOverlay(controller, state, play, meshUi, showFps, mcp) }
-            if (showTimeline) TimelinePanel(controller, state, play, Modifier.fillMaxWidth().height(150.dp))
-            if (showPanel) EditPanel(controller, state, play, meshUi, Modifier.fillMaxWidth().height(panelHeight), onMenu)
+            if (showTimeline) TimelinePanel(controller, state, play,
+                Modifier.fillMaxWidth().height(if (showPanel) 108.dp else 148.dp).clip(RoundedCornerShape(18.dp)))
+            if (showPanel) {
+                if (showTimeline) VSpace(5)
+                Column(Modifier.fillMaxWidth().height(sheetHeight).glass(24, panel = true).blockTouches()) {
+                    Box(Modifier.fillMaxWidth().height(24.dp)
+                        .semantics { contentDescription = "调整面板高度" }
+                        .pointerInput(available, limit, density) {
+                            val full = with(density) { available.toPx() }
+                            detectVerticalDragGestures { change, dy ->
+                                change.consume()
+                                heightFraction = (heightFraction.coerceAtMost(limit) - dy / full).coerceIn(.18f, limit)
+                            }
+                        }
+                        .clickable { heightFraction = if (heightFraction > .30f) .245f else limit },
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(50)).background(ink.text.copy(.32f)))
+                    }
+                    EditPanel(controller, state, play, meshUi, Modifier.fillMaxWidth().weight(1f), onMenu)
+                }
+            }
         }
-        KeyBar(controller, state, play, wide, keys = !tracks)
+        VSpace(6)
+        KeyBar(controller, state, play, keys = !tracks)
     }
 }
 
@@ -589,7 +642,7 @@ private fun ViewportOverlay(controller: SceneController, state: UiState, play: P
 @Composable
 private fun AxisPad(controller: SceneController, tool: Int, axis: Int, name: String, color: Color, toolIcon: ImageVector) {
     Box(
-        Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(onScene(Color(0x66120C24), Color(0xD9FFFFFF))).border(1.dp, color.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
+        Modifier.size(42.dp).glass(22).background(color.copy(.12f))
             .semantics { contentDescription = "$name 轴拖动块" }
             .pointerInput(tool, axis) {
                 detectDragGestures(
@@ -600,8 +653,8 @@ private fun AxisPad(controller: SceneController, tool: Int, axis: Int, name: Str
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(toolIcon, null, Modifier.size(20.dp).align(Alignment.Center), tint = color.copy(alpha = 0.6f))
-        Text(name, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color)
+        Icon(toolIcon, null, Modifier.size(17.dp).align(Alignment.TopCenter).padding(top = 3.dp), tint = color)
+        Text(name, Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
     }
 }
 
@@ -620,9 +673,9 @@ private fun BoxSelectOverlay(controller: SceneController) {
     }
 }
 
-/** 编辑时底下的一条：逐帧 / 逐关键帧跳转、帧号、关键帧操作。竖屏放不下一行，分成上下两行。 */
+/** 编辑时底下的一条：逐帧 / 逐关键帧跳转、帧号、关键帧操作。窄屏横滑访问其余操作。 */
 @Composable
-private fun KeyBar(controller: SceneController, state: UiState, play: PlaybackUi, wide: Boolean, keys: Boolean = true) {
+private fun KeyBar(controller: SceneController, state: UiState, play: PlaybackUi, keys: Boolean = true) {
     var jump by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val frame = play.frame.roundToInt()
@@ -670,22 +723,15 @@ private fun KeyBar(controller: SceneController, state: UiState, play: PlaybackUi
         IconBtn(LumiIcons.Loop, if (state.loop) "循环播放：开" else "循环播放：关", selected = state.loop) { controller.setLoop(!state.loop) }
         SpeedWord(controller, state)
     }
-    Column(Modifier.fillMaxWidth().background(ink.paper).blockTouches()) {
-        Hairline()
-        if (!keys) {
-            // 轨道模式：只要走带的那几个按钮
-            Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                transport(); BarSep()
-                IconBtn(LumiIcons.Loop, if (state.loop) "循环播放：开" else "循环播放：关", selected = state.loop) { controller.setLoop(!state.loop) }
-                SpeedWord(controller, state)
-            }
-        } else if (wide) {
-            Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                transport(); BarSep(); keyOps(); Spacer(Modifier.width(4.dp))
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { keyOps() }
-            Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { transport() }
+    val scroll = rememberScrollState()
+    Row(Modifier.fillMaxWidth().height(46.dp).glass(24, panel = true).blockTouches()
+        .fadeEdges(scroll).horizontalScroll(scroll).padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        transport()
+        BarSep()
+        if (keys) keyOps() else {
+            IconBtn(LumiIcons.Loop, if (state.loop) "循环播放：开" else "循环播放：关", selected = state.loop) { controller.setLoop(!state.loop) }
+            SpeedWord(controller, state)
         }
     }
     if (jump) {

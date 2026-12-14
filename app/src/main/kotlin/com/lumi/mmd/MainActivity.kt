@@ -23,6 +23,7 @@ import com.lumi.mmd.ui.MainScreen
  * 否则 GL 上下文会跟着销毁，所有模型和贴图都得重新上传。
  */
 class MainActivity : ComponentActivity() {
+    private val incoming = androidx.compose.runtime.mutableIntStateOf(0)
     private lateinit var controller: SceneController
     private lateinit var glView: MmdSurfaceView
 
@@ -36,7 +37,7 @@ class MainActivity : ComponentActivity() {
         controller.restoreProject()
         if (savedInstanceState == null) handleIntent(intent)
 
-        setContent { LumiTheme { MainScreen(controller, glView) } }
+        setContent { LumiTheme { MainScreen(controller, glView, incoming.intValue) } }
         hideSystemBars()
     }
 
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
         }
         if (uris.isEmpty()) return
         // 和在应用里点「添加」一样：模型加进场景（贴图会回原来的文件夹找），动作、镜头、音乐各就各位
+        incoming.intValue++
         controller.addFiles(uris)
     }
 

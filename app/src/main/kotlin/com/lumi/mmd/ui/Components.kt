@@ -48,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -111,7 +114,7 @@ class Ink(
 
 /** 紫罗兰：整套界面的主色。深浅两档，浅的用在深色底上。 */
 val Violet = Color(0xFF007A92)
-val VioletSoft = Color(0xFF68E5F4)
+val VioletSoft = Color(0xFF80EBD7)
 
 /** 纸面：整套界面默认的样子（面板、菜单卡片、对话框）。带一点紫的白纸，墨色也偏紫。 */
 val PaperInk = Ink(
@@ -122,8 +125,8 @@ val PaperInk = Ink(
 
 /** 深色的工作台（设置里打开「深色界面」才用）：很深的紫黑色。 */
 val BenchInk = Ink(
-    paper = Color(0xFF17191F), text = Color(0xFFEFEBFA), muted = Color(0xFFA49DBB), faint = Color(0xFF625B79),
-    line = Color(0x2EC7B6FF), well = Color(0x17C7B6FF), accent = VioletSoft, onAccent = Color(0xFF1A1230),
+    paper = Color(0xFF161B26), text = Color(0xFFF3F5FC), muted = Color(0xFFB4BED1), faint = Color(0xFF778299),
+    line = Color(0x2EC7B6FF), well = Color(0x18BFD9FF), accent = VioletSoft, onAccent = Color(0xFF1A1230),
     warn = Color(0xFFF5B544), danger = Color(0xFFFF6F66), light = false,
 )
 
@@ -183,7 +186,7 @@ fun InkTheme(colors: Ink, content: @Composable () -> Unit) {
     )
     MaterialTheme(colorScheme = scheme) {
         // 界面不是套在 Material 的 Surface 里的（底下是 GL 画面），默认文字颜色要自己给
-        CompositionLocalProvider(LocalInk provides colors, LocalContentColor provides colors.text, content = content)
+        CompositionLocalProvider(LocalInk provides colors, LocalContentColor provides colors.text, LocalIndication provides PressFeedback, content = content)
     }
 }
 
@@ -235,7 +238,13 @@ fun ListRow(
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { Icon(icon, null, Modifier.size(17.dp), tint = if (enabled) color else ink.faint); HSpace(11) }
+        if (icon != null) {
+            val tint = if (!enabled) ink.faint else if (color == ink.text) ink.accent else color
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(.12f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(17.dp), tint = tint)
+            }
+            HSpace(10)
+        }
         Text(label, if (labelWidth != Dp.Unspecified) Modifier.width(labelWidth) else Modifier, fontSize = 14.sp, color = if (enabled) color else ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, Modifier.weight(1f).padding(start = 10.dp, end = if (chevron) 2.dp else 0.dp), fontSize = 12.sp, color = valueColor, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = if (labelWidth != Dp.Unspecified) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.End)
@@ -254,7 +263,7 @@ fun SlotRow(label: String, name: String, onOpen: () -> Unit, onRemove: () -> Uni
         end = { BareIcon(LumiIcons.Close, "清空$label", enabled = enabled && name.isNotEmpty(), onClick = onRemove) }, chevron = true, onClick = onOpen)
 }
 
-/** 一排可选的词：选中的是墨色加一条紫色下划线，没选中的是灰色。 */
+/** 分段选择。 */
 @Composable
 fun <T> Words(options: List<Pair<String, T>>, selected: T, modifier: Modifier = Modifier, fontSize: Int = 13, onSelect: (T) -> Unit) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -264,18 +273,15 @@ fun <T> Words(options: List<Pair<String, T>>, selected: T, modifier: Modifier = 
 
 @Composable
 fun Word(text: String, selected: Boolean, modifier: Modifier = Modifier, fontSize: Int = 13, color: Color = ink.text, dim: Color = ink.muted, onClick: () -> Unit) {
-    val accent = ink.accent
     Box(
-        modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick).heightIn(min = 34.dp).padding(horizontal = 7.dp)
+        modifier.clip(RoundedCornerShape(50))
+            .background(if (selected) ink.accent.copy(.16f) else Color.Transparent)
+            .clickable(onClick = onClick).heightIn(min = 32.dp).padding(horizontal = 10.dp)
             .semantics(mergeDescendants = true) { this.selected = selected; role = Role.Tab },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text, fontSize = fontSize.sp, maxLines = 1, color = if (selected) color else dim, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            modifier = Modifier.padding(vertical = 4.dp).drawBehind {
-                if (selected) drawLine(accent, Offset(0f, size.height + 3.dp.toPx()), Offset(size.width, size.height + 3.dp.toPx()), 1.5.dp.toPx(), StrokeCap.Round)
-            },
-        )
+        Text(text, fontSize = fontSize.sp, maxLines = 1, color = if (selected) ink.accent else dim,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -317,10 +323,11 @@ fun LumiDialog(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null,
 ) {
-    InkTheme(PaperInk) {
+    val palette = if (ink.light) PaperInk else BenchInk
+    InkTheme(palette) {
         AlertDialog(
             onDismissRequest = onDismissRequest, confirmButton = confirmButton, modifier = modifier, dismissButton = dismissButton, title = title, text = text,
-            shape = RoundedCornerShape(10.dp), containerColor = PaperInk.paper, titleContentColor = PaperInk.text, textContentColor = PaperInk.text, tonalElevation = 0.dp,
+            shape = RoundedCornerShape(26.dp), containerColor = palette.paper, titleContentColor = palette.text, textContentColor = palette.text, tonalElevation = 0.dp,
         )
     }
 }
@@ -407,22 +414,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.padding(top = 18.dp, bottom = 2.dp), color = ink.muted, fontSize = 11.5.sp)
 }
 
-/** 开关：一个小药丸，开着的时候是紫罗兰色（深色界面下是亮的墨色）。 */
+/** 带动画的圆形滑块。 */
 @Composable
 fun InkSwitch(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = "", onChange: (Boolean) -> Unit) {
-    val on = if (ink.light) ink.accent else ink.text
-    val off = ink.line
-    val knob = if (checked) ink.paper.copy(alpha = 1f) else ink.muted
+    val thumb = animateDpAsState(if (checked) 20.dp else 3.dp, label = "开关滑块")
+    val track = if (checked) Color(0xFF28BF73) else ink.text.copy(.22f)
     Box(
-        modifier.size(width = 46.dp, height = 40.dp).clip(RoundedCornerShape(50)).clickable(enabled = enabled) { onChange(!checked) }
+        modifier.size(width = 48.dp, height = 42.dp).clip(CircleShape).clickable(enabled = enabled) { onChange(!checked) }
             .semantics(mergeDescendants = true) { role = Role.Switch; this.selected = checked; if (label.isNotEmpty()) contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(width = 34.dp, height = 20.dp).clip(RoundedCornerShape(50)).then(if (checked) Modifier.background(on) else Modifier.border(1.dp, off.copy(alpha = 0.55f), RoundedCornerShape(50))),
-            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Box(Modifier.padding(horizontal = 3.dp).size(14.dp).clip(CircleShape).background(knob))
+        Box(Modifier.size(width = 45.dp, height = 28.dp).clip(CircleShape)
+            .background(if (enabled) track else ink.line), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.offset(x = thumb.value).size(22.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
         }
     }
 }
@@ -621,7 +625,7 @@ fun NumberDialog(label: String, initial: Float, hint: String = "", onDismiss: ()
     }
 }
 
-/** 发丝线滑杆：一根细线，走过的一段和上面那颗小珠子是紫罗兰色（深色界面下是亮的墨色）。 */
+/** 进度和参数共用同一套滑杆。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LumiSlider(
@@ -629,19 +633,19 @@ fun LumiSlider(
     enabled: Boolean = true, onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val active = if (!enabled) ink.faint else if (ink.light) ink.accent else ink.text
+    val active = if (enabled) ink.accent else ink.faint
     val rest = ink.line
     Slider(
         value = value, onValueChange = onValueChange, valueRange = valueRange, enabled = enabled,
         onValueChangeFinished = onValueChangeFinished, modifier = modifier, interactionSource = interaction,
-        thumb = { Box(Modifier.size(11.dp).clip(CircleShape).background(active)) },
+        thumb = { Box(Modifier.size(18.dp).shadow(2.dp, CircleShape).background(if (enabled) Color.White else ink.faint, CircleShape)) },
         track = { state ->
             Canvas(Modifier.fillMaxWidth().height(11.dp)) {
                 val span = state.valueRange.endInclusive - state.valueRange.start
                 val f = if (span > 0f) ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f) else 0f
                 val y = size.height / 2f
-                drawLine(rest, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), StrokeCap.Round)
-                drawLine(active, Offset(0f, y), Offset(size.width * f, y), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(rest, Offset(0f, y), Offset(size.width, y), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(active, Offset(0f, y), Offset(size.width * f, y), 3.dp.toPx(), StrokeCap.Round)
             }
         },
     )

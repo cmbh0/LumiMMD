@@ -100,17 +100,17 @@ fun MenuCard(
     controller: SceneController, state: UiState, play: PlaybackUi, prefs: RenderPrefs, mcp: McpUi,
     route: String, wide: Boolean, onRoute: (String?) -> Unit, onPick: (Int, Int) -> Unit, onPickFolder: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onRoute(null) } })
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(.18f)).pointerInput(Unit) { detectTapGestures { onRoute(null) } })
     InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp), contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter) {
             // 正在写脚本时卡片放大：横屏占满整行（一行能多写些），竖屏占满键盘上面的地方
             var typing by remember { mutableStateOf(false) }
             Column(
-                (if (wide) (if (typing) Modifier.fillMaxWidth() else Modifier.width(344.dp)).fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight(if (typing) 1f else 0.56f))
+                (if (wide) (if (typing) Modifier.fillMaxWidth() else Modifier.width(344.dp)).fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight(if (typing) 1f else 0.48f))
                     .glass(24, panel = true).blockTouches().semantics { contentDescription = "菜单卡片" },
             ) {
                 // 顶栏：返回（写着回到哪里）· 标题 · 关闭
-                Box(Modifier.fillMaxWidth().height(46.dp).bottomLine()) {
+                Box(Modifier.fillMaxWidth().height(52.dp)) {
                     val parent = parentRoute(route)
                     if (parent != null) {
                         Row(
@@ -118,12 +118,14 @@ fun MenuCard(
                                 .semantics(mergeDescendants = true) { contentDescription = "返回" },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(LumiIcons.ChevronLeft, null, Modifier.size(15.dp), tint = ink.text)
-                            Text(titleOf(parent, state), Modifier.padding(start = 2.dp).widthIn(max = 84.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(LumiIcons.ChevronLeft, null, Modifier.size(18.dp), tint = ink.accent)
+                            Text(titleOf(parent, state), Modifier.padding(start = 2.dp).widthIn(max = 84.dp), color = ink.accent, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text(titleOf(route, state), Modifier.align(Alignment.Center).widthIn(max = 150.dp), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BareIcon(LumiIcons.Close, "关闭", Modifier.align(Alignment.CenterEnd).padding(end = 3.dp), onClick = { onRoute(null) })
+                    Text(titleOf(route, state), Modifier.align(Alignment.Center).widthIn(max = 150.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("完成", Modifier.align(Alignment.CenterEnd).clickable { onRoute(null) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = "关闭" },
+                        color = ink.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 val go: (String) -> Unit = { onRoute(if (route.isEmpty()) it else "$route/$it") }
                 val back: () -> Unit = { onRoute(parentRoute(route) ?: "") }
@@ -199,21 +201,35 @@ private fun Note(text: String) {
 // ---------------------------------------------------------------------------- 第一层
 
 @Composable
+private fun MenuGroup(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ink.well).padding(horizontal = 12.dp)) {
+        content()
+    }
+    VSpace(12)
+}
+
+@Composable
 private fun RootSection(controller: SceneController, state: UiState, prefs: RenderPrefs, mcp: McpUi, go: (String) -> Unit, close: () -> Unit) {
     val lead = state.models.firstOrNull { it.id == state.selectedModel && it.skinned } ?: state.models.firstOrNull { it.skinned }
     val stage = state.models.firstOrNull { it.kind == ModelInstance.KIND_STAGE }
     val running = state.play.scripts.count { it.running }
-    ListRow("模型市场", icon = LumiIcons.Folder, value = "模之屋", chevron = true) { go("market") }
-    ListRow("角色", icon = LumiIcons.Person, value = when (state.models.size) { 0 -> "还没有"; 1 -> state.models[0].name; else -> "${state.models.size} 个" }, chevron = true) { go("cast") }
-    ListRow("动作与音乐", icon = LumiIcons.Play, value = listOfNotNull(lead?.motionFile?.takeIf { it.isNotEmpty() }, state.audioName.takeIf { it.isNotEmpty() }).joinToString(" · "), chevron = true) { go("clips") }
-    ListRow("脚本与特效", icon = LumiIcons.Code, value = if (running > 0) "$running 个在运行" else "Lua", valueColor = if (running > 0) ink.accent else ink.muted, chevron = true) { go("script") }
-    ListRow("物理", icon = LumiIcons.Wind, value = "头发和裙子的手感", chevron = true) { go("physics") }
-    ListRow("舞台与背景", icon = LumiIcons.Home, value = stage?.name ?: Backgrounds.names.getOrElse(prefs.background) { "" }, chevron = true) { go("stage") }
-    ListRow("灯光与画面", icon = LumiIcons.Sun, chevron = true) { go("look") }
-    ListRow("导出", icon = LumiIcons.Save, value = "截图 · VMD · PMX", chevron = true) { go("export") }
-    ListRow("AI 操作", icon = LumiIcons.Robot, value = if (mcp.running) "已开启" else "MCP", valueColor = if (mcp.running) ink.accent else ink.muted, chevron = true) { go("mcp") }
-    ListRow("设置", icon = LumiIcons.Settings, value = "资源库 · 画质 · 教程", chevron = true) { go("settings") }
-    // 操控模式只有一个入口：首页右下角的手柄
+    MenuGroup {
+        ListRow("模型市场", icon = LumiIcons.Folder, value = "模之屋", chevron = true) { go("market") }
+        ListRow("角色", icon = LumiIcons.Person, value = when (state.models.size) { 0 -> "还没有"; 1 -> state.models[0].name; else -> "${state.models.size} 个" }, chevron = true) { go("cast") }
+        ListRow("动作与音乐", icon = LumiIcons.Play, value = listOfNotNull(lead?.motionFile?.takeIf { it.isNotEmpty() }, state.audioName.takeIf { it.isNotEmpty() }).joinToString(" · "), chevron = true) { go("clips") }
+    }
+    MenuGroup {
+        ListRow("脚本与特效", icon = LumiIcons.Code, value = if (running > 0) "$running 个在运行" else "Lua", valueColor = if (running > 0) ink.accent else ink.muted, chevron = true) { go("script") }
+        ListRow("物理", icon = LumiIcons.Wind, value = "头发和裙子的手感", chevron = true) { go("physics") }
+        ListRow("舞台与背景", icon = LumiIcons.Home, value = stage?.name ?: Backgrounds.names.getOrElse(prefs.background) { "" }, chevron = true) { go("stage") }
+        ListRow("灯光与画面", icon = LumiIcons.Sun, chevron = true) { go("look") }
+    }
+    MenuGroup {
+        ListRow("导出", icon = LumiIcons.Save, value = "截图 · VMD · PMX", chevron = true) { go("export") }
+        ListRow("AI 操作", icon = LumiIcons.Robot, value = if (mcp.running) "已开启" else "MCP", valueColor = if (mcp.running) ink.accent else ink.muted, chevron = true) { go("mcp") }
+        ListRow("设置", icon = LumiIcons.Settings, value = "资源库 · 画质 · 教程", chevron = true) { go("settings") }
+    }
+
 }
 
 // ---------------------------------------------------------------------------- 角色
@@ -477,7 +493,7 @@ private fun SettingsSection(controller: SceneController, state: UiState, p: Rend
     Note("手机发热或掉帧时，先降分辨率和抗锯齿。贴图上限只对之后加载的模型生效。")
     SectionTitle("其它")
     ListRow("清空场景", icon = LumiIcons.Trash, color = ink.danger) { confirmClear = true }
-    Note("手势：单指拖动转视角，双指平移 / 缩放，双击把视角中心移到点中的位置。\nLumi MMD 4.1 · 原生 OpenGL ES 3.0 渲染引擎 · Lua 脚本由 LuaJ 运行")
+    Note("手势：单指拖动转视角，双指平移 / 缩放，双击把视角中心移到点中的位置。\nLumi MMD ${com.lumi.mmd.BuildConfig.VERSION_NAME} · 原生 OpenGL ES 3.0 渲染引擎 · Lua 脚本由 LuaJ 运行")
     if (confirmClear) {
         LumiDialog(onDismissRequest = { confirmClear = false }, title = { Text("清空场景？") },
             text = { Text("会移除场景里的所有模型、动作、镜头、音乐和脚本（资源库里的文件不受影响）。", fontSize = 13.sp) },

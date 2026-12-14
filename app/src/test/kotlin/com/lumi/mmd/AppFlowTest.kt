@@ -380,11 +380,13 @@ class AppFlowTest {
         rule.waitForIdle()
     }
 
-    private fun skipTutorial() { controller.showTutorial(false); rule.waitForIdle() }
+    private fun enterEditor() { tapText("进入编辑器") }
 
     @Test fun tutorialOnFirstLaunch() = guarded("tutorial") {
         start()
-        // 第一次打开：显示教程，一页页翻到底
+        assertTrue(!controller.tutorial.value)
+        shot("home_landscape")
+        tapText("新手教程")
         assertTrue(controller.tutorial.value)
         rule.onNodeWithText("欢迎使用 Lumi MMD").assertExists()
         shot("00_tutorial_1")
@@ -409,10 +411,11 @@ class AppFlowTest {
         rule.onNodeWithText("开始使用").performClick()
         rule.waitForIdle()
         assertTrue(!controller.tutorial.value)
+        enterEditor()
         rule.onNodeWithText("场景还是空的").assertExists()
         // 第二次打开不再显示；可以从菜单里再看
         val c2 = newController()
-        assertTrue("教程只在第一次打开时自动显示", !c2.tutorial.value)
+        assertTrue("教程从首页按需打开", !c2.tutorial.value)
         menu("设置", "新手教程")
         rule.onNodeWithText("欢迎使用 Lumi MMD").assertExists()
         rule.onNodeWithText("跳过").performClick()
@@ -422,7 +425,7 @@ class AppFlowTest {
 
     @Test fun animateModelAndPersist() = guarded("flow") {
         start()
-        skipTutorial()
+        enterEditor()
         rule.onNodeWithText("场景还是空的").assertExists()
         shot("01_empty")
 
@@ -616,12 +619,12 @@ class AppFlowTest {
     // Home shortcuts
     @Test fun dockAndMarket() = guarded("dock") {
         start()
-        skipTutorial()
         tapText("市场")
         rule.onNodeWithText("模之屋").assertExists()
         tapText("配件")
         tapText("场景")
         tapIcon("关闭市场")
+        rule.onNodeWithText("进入编辑器").assertExists()
         tapText("建模")
         rule.onNodeWithText("建模工作台").assertExists()
         shot("dock_create")
@@ -632,7 +635,7 @@ class AppFlowTest {
 
     @Test fun modelling() = guarded("mesh") {
         start()
-        skipTutorial()
+        enterEditor()
         // ---- 从零新建（入口只有一个：菜单 → 角色 → 新建模型；空场景的提示里不再重复放按钮）
         rule.onNodeWithText("场景还是空的").assertExists()
         assertTrue("空场景的提示里不再有第二个「添加文件」/「新建模型」", rule.onAllNodesWithText("添加文件").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithText("新建模型").fetchSemanticsNodes().isEmpty())
@@ -733,7 +736,7 @@ class AppFlowTest {
     /** 改一个导入的模型：加配件、绑到骨骼上，原文件不动。 */
     @Test fun editImportedModel() = guarded("meshImported") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         val path = imported.items.first { it.name == "人形.gltf" }.path
         controller.loadModel(path, ModelInstance.KIND_CHARACTER)
@@ -764,7 +767,7 @@ class AppFlowTest {
     /** MCP：打开开关，然后像 AI 客户端那样通过 HTTP 调工具。 */
     @Test fun mcpServer() = guarded("mcp") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         menu("AI 操作")
         rule.onNodeWithText("开启 MCP 服务").performClick()
@@ -839,7 +842,7 @@ class AppFlowTest {
     /** 4.2：地板可以删 / 改 / 加回来，模型有碰撞属性，三渲二；AI 改的画面设置界面跟得上，全部跟着工程存取。 */
     @Test fun floorCollisionAndToonStyle() = guarded("stage42") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "stage.obj" }.path)
         settle()
@@ -937,7 +940,7 @@ class AppFlowTest {
     /** 删除资源、清空场景这些带确认框的操作。 */
     @Test fun deleteAndClear() = guarded("delete") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "人形.gltf" }.path)
         settle()
@@ -977,7 +980,7 @@ class AppFlowTest {
         assumeTrue("未设置 LUMI_TEST_ASSETS，跳过", dir != null && File(dir, "model.pmx").isFile)
         dir!!
         start(File(dir, "backdrop_view.png"))
-        skipTutorial()
+        enterEditor()
         // 直接放进资源库目录（真机上是用系统文件选择器导入）
         val pack = File(controller.library.root, "测试模型")
         dir.listFiles()!!.filter { !it.name.startsWith("backdrop") }.forEach { it.copyRecursively(File(pack, it.name), overwrite = true) }
@@ -1095,7 +1098,8 @@ class AppFlowTest {
         tall = true
         val dir = System.getProperty("lumi.assets").orEmpty().ifEmpty { null }?.let { File(it) }?.takeIf { File(it, "model.pmx").isFile }
         start(dir?.let { File(it, "backdrop_tall_view.png") })
-        skipTutorial()
+        shot("home_portrait")
+        enterEditor()
         rule.onNodeWithText("场景还是空的").assertExists()
         shot("P0_empty")
         val name: String
@@ -1115,6 +1119,10 @@ class AppFlowTest {
         rule.waitForIdle()
         rule.onNodeWithText("场景还是空的").assertDoesNotExist()
         shot("P1_home")
+        tapIcon("返回首页")
+        shot("home_resume")
+        tapText("继续编辑")
+        assertEquals(1, controller.state.value.models.size)
 
         // 菜单卡片：在下半屏，一层层点进去
         menu(); shot("P2_menu")
@@ -1139,6 +1147,15 @@ class AppFlowTest {
         tapIcon("登记关键帧")
         assertTrue(controller.playback.value.boneKeyed)
         shot("P6_bone")
+        val handle = rule.onNode(hasContentDescription("调整面板高度"))
+        val collapsedTop = handle.fetchSemanticsNode().boundsInRoot.top
+        tapIcon("调整面板高度")
+        assertTrue(handle.fetchSemanticsNode().boundsInRoot.top < collapsedTop)
+        tapIcon("调整面板高度")
+        tapIcon("操作面板")
+        handle.assertDoesNotExist()
+        tapIcon("操作面板")
+        handle.assertExists()
         tapIcon("时间轴"); ui()
         assertTrue(controller.timeline.value.tracks.isNotEmpty())
         shot("P7_timeline")
@@ -1189,7 +1206,7 @@ class AppFlowTest {
     /** 只选了一个 .pmx、应用又读不了它旁边的文件夹：弹出"贴图没有一起导入"，之后可以从「角色」里再找。 */
     @Test fun texturePrompt() = guarded("textures") {
         start()
-        skipTutorial()
+        enterEditor()
         val dir = File(context.cacheDir, "phone/Download/角色包").apply { mkdirs() }
         File(dir, "body.png").writeBytes(ByteArray(32) { 1 })
         File(dir, "face.png").writeBytes(ByteArray(32) { 2 })
@@ -1237,7 +1254,7 @@ class AppFlowTest {
      */
     @Test fun tracksScriptsPhysicsControl() = guarded("v4") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "人形.gltf" }.path, ModelInstance.KIND_CHARACTER); settle()
         val m = model()
@@ -1553,7 +1570,7 @@ class AppFlowTest {
     /** 轨道面板本身：放大、缩小、跳到各处、播放着滚动，标尺和片段（含过渡的斜角）都要画得出来。 */
     @Test fun tracksPanelDrawsAtAnyZoom() = guarded("tracks_zoom") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "人形.gltf" }.path, ModelInstance.KIND_CHARACTER); settle()
         val vmd = imported.items.first { it.name == "おじぎ.vmd" }.path
@@ -1612,7 +1629,7 @@ class AppFlowTest {
     /** 资源库：导入的东西不光能用，也能删（在挑文件的那一页和资源库页都行）；模型连贴图一起删。 */
     @Test fun libraryItemsCanBeDeleted() = guarded("library_delete") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         val root = controller.library.root
         // 再放一个"只有一个模型和它的贴图"的包（真机上这就是导入一个角色 zip 之后的样子）
@@ -1677,7 +1694,7 @@ class AppFlowTest {
     @Test fun musicClipsOnTheTrack() = guarded("music") {
         fakeDecoder()
         start()
-        skipTutorial()
+        enterEditor()
         val root = controller.library.root
         val song = File(root, "音乐/song.wav").also { writeWav(it, 4f) }       // 120 帧
         val jingle = File(root, "音乐/jingle.wav").also { writeWav(it, 1f) }   // 30 帧
@@ -1778,7 +1795,7 @@ class AppFlowTest {
     /** 写代码的框：有颜色、有补全条、有符号键，回车后自动缩进。 */
     @Test fun codeBoxCompletesAndColours() = guarded("code_box") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "人形.gltf" }.path, ModelInstance.KIND_CHARACTER); settle()
         menu("脚本与特效")
@@ -1856,7 +1873,7 @@ class AppFlowTest {
     @Test fun mcpWritesAndRunsLua() = guarded("mcp_lua") {
         fakeDecoder()
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         controller.loadModel(imported.items.first { it.name == "人形.gltf" }.path, ModelInstance.KIND_CHARACTER); settle()
         menu("AI 操作")
@@ -1947,7 +1964,7 @@ class AppFlowTest {
      */
     @Test fun partsSlidersAndDelete() = guarded("parts") {
         start()
-        skipTutorial()
+        enterEditor()
         val imported = importZip()
         val path = imported.items.first { it.name == "人形.gltf" }.path
         controller.loadModel(path, ModelInstance.KIND_CHARACTER)
@@ -2080,7 +2097,7 @@ class AppFlowTest {
      */
     @Test fun blendSceneImports() = guarded("blend") {
         start()
-        skipTutorial()
+        enterEditor()
         val zip = File(context.cacheDir, "舞台.zip")
         java.util.zip.ZipOutputStream(zip.outputStream()).use { z ->
             z.putNextEntry(java.util.zip.ZipEntry("stage/room.blend")); z.write(blendResource("b53_z.blend").readBytes()); z.closeEntry()

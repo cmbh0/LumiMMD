@@ -5,20 +5,32 @@
 渲染、动画、物理、建模、特效、MCP 服务都是自己用 Kotlin + OpenGL ES 3.0 写的，没有用 native 库；
 Lua 解释器用的是 [LuaJ](https://github.com/luaj/luaj) 3.0.1（纯 Java，MIT 许可）。
 
-- 当前版本 4.3.0，包名 `com.lumi.mmd`，界面语言：中文，横屏竖屏都能用
+- 当前版本 4.4.0，包名 `com.lumi.mmd`，界面语言：中文，横屏竖屏都能用
 - 最低 Android 7.0（API 24），需要 OpenGL ES 3.0
 - release 包用调试密钥签名（见「构建」）。调试密钥每台电脑各不相同：同一台电脑打出来的包可以互相覆盖安装、资源库和场景会保留；
   换了一台电脑打的包签名不同，装之前得先卸载旧的（要长期更新请换成自己固定的 keystore）
 
 ## 下载与安装
 
-最新的安装包在 [Releases](https://github.com/cmbh0/LumiMMD/releases)：`LumiMMD-4.3.0.apk`，
+最新的安装包在 [Releases](https://github.com/cmbh0/LumiMMD/releases)：`LumiMMD-4.4.0.apk`，
 下载后点开安装（系统会问一次是否允许安装未知来源的应用）。
 
 - 签名是调试密钥，和上面说的一样：和手机上已有的包签名不同时，先卸载旧的再装。
-- 模型、动作、音乐不在包里，自己放进手机，点右上角「添加」导入。第一次打开有 14 页教程。
+- 模型、动作、音乐不在包里，自己放进手机，点首页「导入」或编辑器右上角的 ＋。首页有 14 页新手教程。
 
 代码怎么组织、关键的东西怎么实现、有哪些取舍，另有一份 [ANALYSIS.md](ANALYSIS.md)。
+
+## 4.4 改了什么
+
+- 首页显示当前场景和最近导入的模型，可直接导入、建模、逛市场、写脚本或进入资源库。教程改为按需打开。
+- 进入编辑器后，点左上角返回首页，场景和编辑进度保留。用文件管理器打开模型会直接进入编辑器。
+- 竖屏属性面板默认约占屏高 24.5%，拖动顶部把手改变高度，点一下在常用高度和展开状态间切换。工具栏的面板按钮可完全收起。横屏面板宽度从 236 dp 减至 220 dp。
+- 播放和关键帧操作合成一排，横滑查看更多。场景菜单改为分组列表，工具切换、滑杆和开关统一为圆角样式。
+- 首页和编辑器使用 Kotlin、Jetpack Compose 和 OpenGL ES。视觉布局参考 [RezeDesign-Mobile](https://github.com/xanb-ship-it/RezeDesign-Mobile)，独立实现，未引入其网页资源或运行时。仅模之屋市场保留官网 WebView 登录和下载。玻璃观感来自透明渐变和边缘高光。
+
+<img src="docs/ui/home.png" width="30%" alt="原生首页"> <img src="docs/ui/menu.png" width="30%" alt="分组菜单"> <img src="docs/ui/bench.png" width="30%" alt="骨骼面板和时间轴">
+
+截图来自 Robolectric 界面测试，三维视口使用占位背景。
 
 ## 4.3 改了什么
 

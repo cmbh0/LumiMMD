@@ -23,7 +23,7 @@ private data class Download(val link: String, val agent: String, val name: Strin
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun Market(controller: SceneController, close: () -> Unit) {
+internal fun Market(controller: SceneController, onImport: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val home = MarketDownload.HOME
     val types = listOf("模型" to Slot.CHARACTER, "配件" to Slot.ACCESSORY, "场景" to Slot.STAGE)
@@ -118,6 +118,7 @@ internal fun Market(controller: SceneController, close: () -> Unit) {
                                 web.copyBlob(file.blob, temp) { hint = "正在接收网页文件 $it%" }
                             }
                             controller.importMarket(file.link, file.agent, file.name, category, temp)
+                            onImport()
                             temp = null // The controller now owns this file.
                             discard()
                             if (queue.isEmpty()) close()

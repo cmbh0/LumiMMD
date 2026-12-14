@@ -28,6 +28,7 @@ object LumiIcons {
     private fun ring(cx: Float, cy: Float, r: Float) = "M${cx + r} ${cy}a$r $r 0 1 1 ${-2 * r} 0a$r $r 0 1 1 ${2 * r} 0z"
 
     // ---- 通用 ----
+    val More = icon(dot(5f, 12f, 1.65f), dot(12f, 12f, 1.65f), dot(19f, 12f, 1.65f))
     val Menu = icon("M4 6h16", "M4 12h16", "M4 18h16")
     val Edit = icon("M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4")
     val Close = icon("M6 6l12 12", "M18 6L6 18")
@@ -42,7 +43,8 @@ object LumiIcons {
     val Redo = icon("M15 14l5-5-5-5", "M20 9H10a6 6 0 0 0 0 12h3")
     val Trash = icon("M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6")
     val Folder = icon("M3 6h6l2 2h10v11H3z")
-    val Settings = icon(ring(12f, 12f, 3f), "M12 3v3", "M12 18v3", "M3 12h3", "M18 12h3", "M5.6 5.6l2.1 2.1", "M16.3 16.3l2.1 2.1", "M5.6 18.4l2.1-2.1", "M16.3 7.7l2.1-2.1")
+    val Settings = icon(ring(12f, 12f, 3.2f),
+        "M10 2h4l.6 2.5 2 .9L19 4l2 3-1.5 2.2.5 1.4 2 .6v3l-2.4.6-.7 1.6 1 2.1-2.6 2.1-2.1-1.2-1.5.6-.6 2h-3l-.7-2.4-1.6-.7-2.1 1L3.4 17l1.2-2-.6-1.5L2 13V10l2.4-.6.7-1.6L4 5.8l2.7-2.3 2.1 1.2 1-.4z")
     val Help = icon(ring(12f, 12f, 9f), "M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7", "M12 17v.4")
     val Info = icon(ring(12f, 12f, 9f), "M12 11v6", "M12 7.5v.4")
     val Eye = icon("M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", ring(12f, 12f, 3f))

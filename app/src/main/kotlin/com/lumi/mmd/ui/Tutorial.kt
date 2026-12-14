@@ -173,9 +173,9 @@ private fun DrawScope.box(cx: Float, cy: Float, s: Float, h: Float, yaw: Float, 
 }
 
 private val steps = listOf(
-    Step("欢迎使用 Lumi MMD", "画面占满整个屏幕，界面只有角上的几个按钮。", listOf(
-        "左上角 ☰ 是菜单：角色、动作与音乐、脚本、物理、舞台、画面、导出都在里面，点一行往里进一层。",
-        "右上角「添加」导入文件，铅笔进入编辑。",
+    Step("欢迎使用 Lumi MMD", "从首页进入编辑器，点左上角返回首页。", listOf(
+        "右上角 ··· 打开菜单，角色、动作与音乐、脚本、物理、舞台、画面、导出都在里面，点一行往里进一层。",
+        "右上角 ＋ 导入文件，铅笔进入编辑。",
         "左下角是播放钮；点它旁边的时间，才展开成带进度线的播放条。",
         "右下角的手柄是操控模式，方框是隐藏全部界面。",
     )) { t ->
@@ -185,10 +185,11 @@ private val steps = listOf(
         figure(x0 + sw * 0.62f, y0 + sh * 0.8f, u * 0.115f, Chalk)
         // 上面一行：菜单、场景名、铅笔、添加
         val ty = y0 + sh * 0.12f
-        for (i in 0 until 3) drawLine(Chalk, Offset(x0 + sw * 0.04f, ty - u * 0.014f + i * u * 0.014f), Offset(x0 + sw * 0.085f, ty - u * 0.014f + i * u * 0.014f), u * 0.005f, StrokeCap.Round)
+        for (i in -1..1) drawCircle(Chalk, u*.006f, Offset(x0 + sw*(.93f + .015f*i), ty))
         drawLine(Chalk, Offset(x0 + sw * 0.12f, ty), Offset(x0 + sw * 0.3f, ty), u * 0.012f, StrokeCap.Round)
-        drawLine(Chalk, Offset(x0 + sw * 0.745f, ty + u * 0.014f), Offset(x0 + sw * 0.775f, ty - u * 0.014f), u * 0.007f, StrokeCap.Round)
-        drawRoundRect(Lilac, Offset(x0 + sw * 0.83f, ty - u * 0.022f), Size(sw * 0.13f, u * 0.044f), CornerRadius(u * 0.022f))
+        drawLine(Chalk, Offset(x0 + sw * 0.83f, ty + u * 0.014f), Offset(x0 + sw * 0.86f, ty - u * 0.014f), u * 0.007f, StrokeCap.Round)
+        val plus = Offset(x0 + sw*.75f, ty)
+        for (d in listOf(Offset(u*.016f,0f), Offset(0f,u*.016f))) drawLine(Chalk, plus-d, plus+d, u*.006f, StrokeCap.Round)
         // 左下：播放钮（一颗胶囊）；右下：手柄、隐藏界面
         val by = y0 + sh * 0.88f
         drawRoundRect(Color(0x66B9A2FF), Offset(x0 + sw * 0.03f, by - u * 0.026f), Size(sw * 0.2f, u * 0.052f), CornerRadius(u * 0.026f))
@@ -200,8 +201,8 @@ private val steps = listOf(
         // 轮流指出四个角
         val k = (t * 4f).toInt().coerceIn(0, 3)
         when (k) {
-            0 -> { finger(x0 + sw * 0.07f, ty + u * 0.035f); label("菜单", x0 + sw * 0.1f, ty + u * 0.1f, Gold) }
-            1 -> { finger(x0 + sw * 0.9f, ty + u * 0.035f); label("添加文件", x0 + sw * 0.84f, ty + u * 0.1f, Gold) }
+            0 -> { finger(x0 + sw * 0.93f, ty + u * 0.035f); label("菜单", x0 + sw * 0.92f, ty + u * 0.1f, Gold) }
+            1 -> { finger(x0 + sw * 0.75f, ty + u * 0.035f); label("添加文件", x0 + sw * 0.75f, ty + u * 0.1f, Gold) }
             2 -> { finger(x0 + sw * 0.15f, by - u * 0.005f); label("播放 · 点时间展开进度条", x0 + sw * 0.3f, by - u * 0.075f, Gold) }
             else -> { finger(x0 + sw * 0.87f, by - u * 0.005f); label("操控模式", x0 + sw * 0.83f, by - u * 0.075f, Gold) }
         }
@@ -217,7 +218,7 @@ private val steps = listOf(
             }
         }
     },
-    Step("添加文件", "点右上角的「添加」，在手机里选文件，可以一次选好几个。", listOf(
+    Step("添加文件", "点右上角的 ＋ ，在手机里选文件，可以一次选好几个。", listOf(
         "模型：.pmx / .pmd，或者整个 zip。舞台和道具还可以是 Blender 的 .blend（直接读，不用先导出）、GLB、FBX、OBJ。",
         "动作、表情、镜头（.vmd）、姿势（.vpd）、音乐（mp3 / wav / ogg / m4a / flac）、脚本（.lua）。",
         "应用会按内容把它们各自放好：身体动作给角色，只有表情的叠上去，镜头动作给相机。",
@@ -301,7 +302,7 @@ private val steps = listOf(
         "红 = X，绿 = Y，蓝 = Z。右下角的 X / Y / Z 方块按住拖也一样，手指不会挡住模型。",
         "想要准确的数：面板里每一项都是滑杆，两头的减号和加号是细调（按住不放连续走），点数值可以直接输入。",
         "「部件」把模型拆成一块一块：点一行展开它的位移 / 旋转 / 大小，眼睛是隐藏，垃圾桶是删除（能撤销）。",
-        "点左上角的「完成」回到干净的画面。",
+        "竖屏拖动面板把手调高度。点左上角返回浏览。",
     )) { t ->
         val w = size.width; val h = size.height
         val cx = w * 0.46f; val cy = h * 0.5f; val r = h * 0.3f
@@ -571,7 +572,7 @@ private val steps = listOf(
         }
         finger(w * 0.5f + u * 0.12f + u * 0.3f * wind, h * 0.5f - u * 0.14f + u * 0.035f)
     },
-    Step("操控模式：摇杆带着角色跑", "点首页右下角的手柄进入，左上角的「退出」回来。", listOf(
+    Step("操控模式：摇杆带着角色跑", "点编辑器右下角的手柄进入，左上角的「退出」回来。", listOf(
         "左边是摇杆：往哪推，角色就朝镜头的那个方向走；推过一半是跑。",
         "右边四个键：冲刺（按住冲，点一下锁定自动冲刺）、跳跃、下蹲、趴下。蹲和趴再点一次站起来。",
         "空白处单指拖动转视角，双指捏合拉远近；镜头一直跟着角色。",

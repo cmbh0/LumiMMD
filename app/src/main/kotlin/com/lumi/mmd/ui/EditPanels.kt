@@ -64,7 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 fun EditPanel(controller: SceneController, state: UiState, play: PlaybackUi, meshUi: MeshUi, modifier: Modifier = Modifier, onMenu: (String) -> Unit) {
     val needDetail = state.mode == Modes.BONE || state.mode == Modes.MORPH || state.mode == Modes.PART
     DisposableEffect(needDetail) { controller.wantDetail(needDetail); onDispose { } }
-    Column(modifier.background(PanelColor).blockTouches().padding(horizontal = 10.dp).padding(top = 6.dp)) {
+    Column(modifier.blockTouches().padding(horizontal = 9.dp, vertical = 5.dp)) {
         when (state.mode) {
             Modes.MODEL -> ModelOps(controller, state, onMenu)
             Modes.BONE -> BoneOps(controller, state, play)
@@ -79,7 +79,7 @@ fun EditPanel(controller: SceneController, state: UiState, play: PlaybackUi, mes
 /** 移动 / 旋转 / 缩放 + 局部 / 全局。 */
 @Composable
 private fun ManipRow(controller: SceneController, state: UiState, move: Boolean = true, rotate: Boolean = true, scale: Boolean = true) {
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         ToolBtn(LumiIcons.Move, "移动", selected = state.tool == Editor.TOOL_MOVE, enabled = move, width = 45.dp) { controller.setTool(Editor.TOOL_MOVE) }
         ToolBtn(LumiIcons.Rotate, "旋转", selected = state.tool == Editor.TOOL_ROTATE, enabled = rotate, width = 45.dp) { controller.setTool(Editor.TOOL_ROTATE) }
         ToolBtn(LumiIcons.Scale, "缩放", selected = state.tool == Editor.TOOL_SCALE, enabled = scale, width = 45.dp) { controller.setTool(Editor.TOOL_SCALE) }
@@ -127,18 +127,20 @@ private fun BoneOps(controller: SceneController, state: UiState, play: PlaybackU
     val model = state.models.firstOrNull { it.id == state.selectedModel }
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        ManipRow(controller, state, move = state.selectedBone < 0 || state.boneMovable, rotate = state.boneRotatable, scale = false)
         if (model == null || !model.skinned) { Hint(if (model == null) "先在画面里点一下角色。" else "「${model.name}」没有骨骼。"); return@Column }
-        Row(Modifier.padding(top = 5.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ink.well).padding(horizontal = 7.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (play.boneKeyed) LumiIcons.Key else LumiIcons.Bone, null, Modifier.size(14.dp), tint = if (play.boneKeyed) KeyGold else IconTint)
-            Text(if (state.selectedBone >= 0) state.selectedBoneName else "点画面里的蓝色节点选骨骼", Modifier.weight(1f).padding(start = 6.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            ToolBtn(LumiIcons.Reset, "骨骼复位", enabled = state.selectedBone >= 0, width = 48.dp) { controller.resetSelectedBone() }
-            ToolBtn(LumiIcons.Eraser, "全部复位", width = 48.dp) { controller.resetPose(model.id) }
-            ToolBtn(LumiIcons.Focus, "对准", width = 44.dp) { controller.focusSelected() }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            ToolBtn(LumiIcons.Move, "移动", selected = state.tool == Editor.TOOL_MOVE,
+                enabled = state.selectedBone < 0 || state.boneMovable) { controller.setTool(Editor.TOOL_MOVE) }
+            ToolBtn(LumiIcons.Rotate, "旋转", selected = state.tool == Editor.TOOL_ROTATE,
+                enabled = state.boneRotatable) { controller.setTool(Editor.TOOL_ROTATE) }
+            ToolBtn(if (state.localAxes) LumiIcons.Local else LumiIcons.Globe, if (state.localAxes) "局部轴" else "全局轴") {
+                controller.setLocalAxes(!state.localAxes)
+            }
+            BarSep()
             CurveMenu(controller, play.boneKeyed)
+            ToolBtn(LumiIcons.Focus, "对准") { controller.focusSelected() }
+            ToolBtn(LumiIcons.Reset, "骨骼复位", enabled = state.selectedBone >= 0) { controller.resetSelectedBone() }
+            ToolBtn(LumiIcons.Eraser, "全部复位") { controller.resetPose(model.id) }
         }
         Row(Modifier.padding(top = 5.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, ink.line, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {

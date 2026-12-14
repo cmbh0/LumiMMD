@@ -55,7 +55,7 @@ fun IconBtn(
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (selected) SelectedBg else Color.Transparent)
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = label; role = Role.Button; this.selected = selected },
@@ -76,7 +76,7 @@ fun ToolBtn(
         modifier
             .width(width)
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(if (selected) SelectedBg else Color.Transparent)
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
             .semantics(mergeDescendants = true) { role = Role.Button; this.selected = selected }

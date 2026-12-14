@@ -2983,13 +2983,11 @@ class SceneController(private val context: Context) : McpHost {
 
     // ---- 新手教程 ----
 
-    private val uiPrefs get() = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
-    private val _tutorial = MutableStateFlow(!uiPrefs.getBoolean("tutorialDone", false))
+    private val _tutorial = MutableStateFlow(false)
     /** 是否要显示新手教程。 */
     val tutorial: StateFlow<Boolean> = _tutorial
     fun showTutorial(show: Boolean) {
         _tutorial.value = show
-        if (!show) uiPrefs.edit().putBoolean("tutorialDone", true).apply()
     }
 
     companion object {
