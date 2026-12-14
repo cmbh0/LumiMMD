@@ -481,7 +481,7 @@ private fun SettingsSection(controller: SceneController, state: UiState, p: Rend
     ListRow("资源库", icon = LumiIcons.Folder, value = "导入过的文件 · 删除", chevron = true) { go("library") }
     ListRow("新手教程", icon = LumiIcons.Help, value = "再看一遍") { controller.showTutorial(true); close() }
     ChoiceRow("屏幕方向", listOf("自动" to 0, "横屏" to 1, "竖屏" to 2), orientation) { controller.setOrientation(it) }
-    SwitchRow("深色界面", p.darkUi, hint = "切换菜单与编辑面板的明暗。画面背景在「舞台与背景」里换") { controller.updatePrefs(p.copy(darkUi = it)) }
+    SwitchRow("深色界面", p.darkUi, hint = "切换首页、市场、菜单和编辑面板的明暗。画面背景在「舞台与背景」里换") { controller.updatePrefs(p.copy(darkUi = it)) }
     LabeledSlider("视角", p.fov, 10f..90f, format = ::formatDegrees) { controller.updatePrefs(p.copy(fov = it)) }
     SectionTitle("画质")
     ChoiceRow("抗锯齿", listOf("关" to 1, "2x" to 2, "4x" to 4), if (p.msaa >= 4) 4 else if (p.msaa >= 2) 2 else 1) { controller.updatePrefs(p.copy(msaa = it)) }

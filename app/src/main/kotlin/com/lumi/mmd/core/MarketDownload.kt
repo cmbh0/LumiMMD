@@ -1,6 +1,5 @@
 package com.lumi.mmd.core
 
-import android.webkit.CookieManager
 import java.io.File
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
@@ -11,20 +10,20 @@ internal object MarketDownload {
 
     fun official(host: String) = host.equals("aplaybox.com", true) || host.endsWith(".aplaybox.com", true)
 
-    fun fetch(link: String, agent: String, target: File, progress: (Long) -> Unit) {
+    fun allowed(url: URL) = url.protocol == "https" && url.userInfo == null &&
+        url.port in listOf(-1, 443) && official(url.host)
+
+    fun fetch(link: String, target: File, progress: (Long) -> Unit) {
         var url = URL(link)
         repeat(6) {
-            require(url.protocol == "https" && url.userInfo == null && url.port in listOf(-1, 443))
+            require(allowed(url))
             val conn = url.openConnection() as HttpsURLConnection
             try {
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = 15000
                 conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", agent)
+                conn.setRequestProperty("User-Agent", "LumiMMD/" + com.lumi.mmd.BuildConfig.VERSION_NAME)
                 conn.setRequestProperty("Referer", HOME)
-                if (official(url.host)) {
-                    CookieManager.getInstance().getCookie(url.toString())?.let { conn.setRequestProperty("Cookie", it) }
-                }
                 when (conn.responseCode) {
                     301, 302, 303, 307, 308 -> url = URL(url, requireNotNull(conn.getHeaderField("Location")))
                     200 -> {

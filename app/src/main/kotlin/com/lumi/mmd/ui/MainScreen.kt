@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -261,7 +262,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
             // 压在画面上的字：画面背景亮就用深紫色，暗就用白色
             val sceneInk = if (SceneTone.light) SceneInkDay else SceneInk
             when {
-                home -> InkTheme(BenchInk) {
+                home -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
                     StudioHome(controller, state, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
                         if (it != "market" && it != "settings") home = false
                         route = it
@@ -278,7 +279,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
                 !bench && control.on && route == null -> InkTheme(sceneInk) {
                     ControlLayer(controller, control, state.models.firstOrNull { it.id == control.model }?.name ?: "", wide)
                 }
-                !bench -> InkTheme(sceneInk) {
+                !bench -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
                     HomeChrome(
                         controller, state, play, wide, showFps = prefs.showFps, mcp = mcp, barOpen = barOpen, onBar = { barOpen = it },
                         empty = state.models.isEmpty() && loading.isEmpty() && route == null && !tutorial,
@@ -318,34 +319,36 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
             }
         }
 
-        texturePrompt?.let { p ->
-            TextureDialog(
-                p,
-                onGrant = {
-                    try {
-                        if (SourceAccess.needsSettingsPage) {
-                            try { settingsPage.launch(SourceAccess.allFilesSettings(context)) }
-                            catch (e: Exception) { settingsPage.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                        } else storagePermission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    } catch (e: Exception) { controller.toast("打不开权限设置。请改用「选择模型所在的文件夹」") }
-                },
-                onFolder = { try { textureFolder.launch(p.folderHint) } catch (e: Exception) { controller.toast("无法打开系统的文件夹选择器") } },
-                onDismiss = { controller.dismissTexturePrompt() },
-            )
-        }
-        modelChoice?.let { ModelChoiceDialog(it) { path -> controller.chooseModel(path) } }
+        InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
+            texturePrompt?.let { p ->
+                TextureDialog(
+                    p,
+                    onGrant = {
+                        try {
+                            if (SourceAccess.needsSettingsPage) {
+                                try { settingsPage.launch(SourceAccess.allFilesSettings(context)) }
+                                catch (e: Exception) { settingsPage.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                            } else storagePermission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        } catch (e: Exception) { controller.toast("打不开权限设置。请改用「选择模型所在的文件夹」") }
+                    },
+                    onFolder = { try { textureFolder.launch(p.folderHint) } catch (e: Exception) { controller.toast("无法打开系统的文件夹选择器") } },
+                    onDismiss = { controller.dismissTexturePrompt() },
+                )
+            }
+            modelChoice?.let { ModelChoiceDialog(it) { path -> controller.chooseModel(path) } }
 
-        if (loading.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 52.dp), contentAlignment = Alignment.TopCenter) {
-                Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0xEB1A1230)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.5.dp)
-                    HSpace(9)
-                    Text(loading, fontSize = 12.5.sp, color = Color.White, maxLines = 2, modifier = Modifier.widthIn(max = 260.dp))
+            if (loading.isNotEmpty()) {
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 52.dp), contentAlignment = Alignment.TopCenter) {
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0xEB1A1230)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.5.dp)
+                        HSpace(9)
+                        Text(loading, fontSize = 12.5.sp, color = Color.White, maxLines = 2, modifier = Modifier.widthIn(max = 260.dp))
+                    }
                 }
             }
-        }
 
-        if (tutorial) Tutorial(onDone = { controller.showTutorial(false) })
+            if (tutorial) Tutorial(onDone = { controller.showTutorial(false) })
+        }
     }
 }
 
@@ -356,16 +359,19 @@ internal fun parentRoute(route: String): String? = if (route.isEmpty()) null els
 @Composable
 internal fun Modifier.glass(radius: Int = 24, panel: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    val base = if (panel) ink.paper else onScene(Color(0xFF121923), Color(0xFFF6FAFF))
-    val surface = Brush.verticalGradient(listOf(
-        base.copy(alpha = if (panel) .98f else .90f),
-        base.copy(alpha = if (panel) .975f else .71f),
-        base.copy(alpha = if (panel) .995f else .81f),
-    ))
-    val rim = Brush.linearGradient(listOf(Color.White.copy(.38f), ink.line.copy(.06f), ink.accent.copy(.18f)))
-    return clip(shape).background(surface)
-        .background(Brush.verticalGradient(0f to Color.White.copy(.09f), .32f to Color.Transparent, 1f to Color.Transparent))
-        .border(.8.dp, rim, shape)
+    val light = ink.light
+    val base = if (light) Color.White else Color(0xFF101013)
+    val surface = Brush.linearGradient(listOf(
+        base.copy(if (panel) .98f else .88f), base.copy(if (panel) .89f else .68f),
+        base.copy(if (panel) .96f else .81f)))
+    val rim = Brush.linearGradient(0f to Color.White.copy(if (light) 1f else .56f),
+        .36f to Color.White.copy(.12f), .58f to ink.text.copy(.09f), 1f to Color.White.copy(.48f))
+    return shadow(if (panel) 12.dp else 8.dp, shape, clip = false,
+        ambientColor = Color(0x443B364C), spotColor = Color(0x59423956))
+        .clip(shape).background(surface)
+        .background(Brush.verticalGradient(0f to Color.White.copy(if (panel) .07f else .14f),
+            .26f to Color.Transparent, .91f to Color.Transparent, 1f to Color.White.copy(.055f)))
+        .border(.85.dp, rim, shape)
 }
 
 @Composable
@@ -383,7 +389,8 @@ private fun HomeChrome(
     barOpen: Boolean, onBar: (Boolean) -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onHide: () -> Unit, onEdit: () -> Unit, open: (String) -> Unit, onHome: () -> Unit,
 ) {
     val lead = state.models.firstOrNull { it.id == state.selectedModel } ?: state.models.firstOrNull()
-    val shadowed = TextStyle(shadow = sceneShadow())
+    val overlay = if (SceneTone.light) SceneInkDay else SceneInk
+    val shadowed = TextStyle(color = overlay.text, shadow = sceneShadow())
     Box(Modifier.fillMaxSize()) {
         // 顶上一条很淡的渐变压住标题；底下那条只在播放条展开时才有
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp).background(Brush.verticalGradient(listOf(onScene(Color(0x800B0618), Color(0xB3FBF9FF)), Color.Transparent))))
@@ -400,8 +407,8 @@ private fun HomeChrome(
                     val running = state.play.scripts.count { it.running }
                     if (running > 0) facts.add("$running 个脚本")
                     if (showFps && state.models.isNotEmpty()) facts.add("${play.fps} FPS")
-                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 10.5.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadowed)
-                    if (mcp.running) Text(if (mcp.calls > 0) "AI：${mcp.lastCall}（${mcp.calls}）" else "AI 操作已开启", fontSize = 10.5.sp, color = ink.accent, maxLines = 1, style = shadowed)
+                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), fontSize = 10.5.sp, color = overlay.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadowed)
+                    if (mcp.running) Text(if (mcp.calls > 0) "AI：${mcp.lastCall}（${mcp.calls}）" else "AI 操作已开启", fontSize = 10.5.sp, color = overlay.accent, maxLines = 1, style = shadowed)
                 }
                 Row(Modifier.glass().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (state.canUndo) BareIcon(LumiIcons.Undo, "撤销") { controller.undo() }
@@ -427,7 +434,7 @@ private fun HomeChrome(
                         Text("场景还是空的", fontSize = 21.sp, fontWeight = FontWeight.Medium, style = shadowed)
                         VSpace(8)
                         Text("点右上角 ＋ 导入文件，或从下方开始建模。",
-                            fontSize = 12.5.sp, color = ink.muted, textAlign = TextAlign.Center, lineHeight = 19.sp, style = shadowed)
+                            fontSize = 12.5.sp, color = overlay.muted, textAlign = TextAlign.Center, lineHeight = 19.sp, style = shadowed)
                     }
                 }
             }
@@ -456,9 +463,9 @@ private fun HomeChrome(
                     if (!wide) Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) { ViewWords(controller, state) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放", size = 46.dp, iconSize = 20.dp) { controller.togglePlay() }
-                        Text(formatTime(play.frame), fontSize = 12.sp, fontFamily = Mono, style = shadowed)
+                        Text(formatTime(play.frame), fontSize = 12.sp, fontFamily = Mono)
                         Scrubber(controller, play, Modifier.weight(1f).padding(horizontal = 10.dp))
-                        Text(formatTime(play.maxFrame.toFloat()), fontSize = 12.sp, fontFamily = Mono, color = ink.muted, style = shadowed)
+                        Text(formatTime(play.maxFrame.toFloat()), fontSize = 12.sp, fontFamily = Mono, color = ink.muted)
                         if (wide) { HSpace(10); ViewWords(controller, state) }
                         BareIcon(LumiIcons.ChevronDown, "收起播放条", size = 40.dp, iconSize = 15.dp) { onBar(false) }
                     }
@@ -489,7 +496,7 @@ private fun HomeChrome(
 
 /** 进度线：拖动就是跳帧。 */
 @Composable
-private fun Scrubber(controller: SceneController, play: PlaybackUi, modifier: Modifier = Modifier, label: String = "进度") {
+internal fun Scrubber(controller: SceneController, play: PlaybackUi, modifier: Modifier = Modifier, label: String = "进度") {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val max = play.maxFrame.coerceAtLeast(1).toFloat()
     LumiSlider(

@@ -28,6 +28,8 @@ object LumiIcons {
     private fun ring(cx: Float, cy: Float, r: Float) = "M${cx + r} ${cy}a$r $r 0 1 1 ${-2 * r} 0a$r $r 0 1 1 ${2 * r} 0z"
 
     // ---- 通用 ----
+    val Search = icon(ring(10f, 10f, 7f), "M15 15l6 6")
+    val Moon = icon("M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14z")
     val More = icon(dot(5f, 12f, 1.65f), dot(12f, 12f, 1.65f), dot(19f, 12f, 1.65f))
     val Menu = icon("M4 6h16", "M4 12h16", "M4 18h16")
     val Edit = icon("M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4")

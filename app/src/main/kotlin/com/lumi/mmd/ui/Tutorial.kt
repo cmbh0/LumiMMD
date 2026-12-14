@@ -708,7 +708,7 @@ fun Tutorial(onDone: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "tutorial")
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val measurer = rememberTextMeasurer()
-    InkTheme(PaperInk) {
+    InkTheme(ink) {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(Color(0xC20B0618)).blockTouches()
                 .windowInsetsPadding(WindowInsets.safeDrawing).semantics { contentDescription = "新手教程" },

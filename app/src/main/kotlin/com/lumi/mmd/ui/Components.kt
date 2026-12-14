@@ -13,6 +13,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,20 +116,20 @@ class Ink(
 )
 
 /** 紫罗兰：整套界面的主色。深浅两档，浅的用在深色底上。 */
-val Violet = Color(0xFF007A92)
-val VioletSoft = Color(0xFF80EBD7)
+val Violet = Color(0xFF0065CF)
+val VioletSoft = Color(0xFF73DAFF)
 
-/** 纸面：整套界面默认的样子（面板、菜单卡片、对话框）。带一点紫的白纸，墨色也偏紫。 */
+/** 纸面：整套界面默认的样子（面板、菜单卡片、对话框）。 */
 val PaperInk = Ink(
-    paper = Color(0xFFF6F8FC), text = Color(0xFF1C1730), muted = Color(0xFF6E6887), faint = Color(0xFFB8B2CE),
-    line = Color(0x1F2B1A66), well = Color(0x0F5B3FD0), accent = Violet, onAccent = Color.White,
+    paper = Color(0xFFF9F9FB), text = Color(0xFF151518), muted = Color(0xFF67676D), faint = Color(0xFFA2A2AA),
+    line = Color(0x2024242C), well = Color(0x10181826), accent = Violet, onAccent = Color.White,
     warn = Color(0xFFB25E09), danger = Color(0xFFD23A2E), light = true,
 )
 
-/** 深色的工作台（设置里打开「深色界面」才用）：很深的紫黑色。 */
+/** 深色的工作台（设置里打开「深色界面」才用）。 */
 val BenchInk = Ink(
-    paper = Color(0xFF161B26), text = Color(0xFFF3F5FC), muted = Color(0xFFB4BED1), faint = Color(0xFF778299),
-    line = Color(0x2EC7B6FF), well = Color(0x18BFD9FF), accent = VioletSoft, onAccent = Color(0xFF1A1230),
+    paper = Color(0xFF101013), text = Color(0xFFFAFAFB), muted = Color(0xFFBCBDC4), faint = Color(0xFF82838A),
+    line = Color(0x28FFFFFF), well = Color(0x18FFFFFF), accent = VioletSoft, onAccent = Color(0xFF091420),
     warn = Color(0xFFF5B544), danger = Color(0xFFFF6F66), light = false,
 )
 
@@ -171,18 +174,18 @@ val Mono = FontFamily.Monospace
 fun InkTheme(colors: Ink, content: @Composable () -> Unit) {
     val scheme = if (colors.light) lightColorScheme(
         primary = colors.accent, onPrimary = colors.onAccent, secondary = colors.accent, background = colors.paper, onBackground = colors.text,
-        surface = colors.paper, onSurface = colors.text, surfaceVariant = Color(0xFFEEEAF8), onSurfaceVariant = colors.muted,
+        surface = colors.paper, onSurface = colors.text, surfaceVariant = Color(0xFFEBECEF), onSurfaceVariant = colors.muted,
         surfaceContainerLowest = Color.White, surfaceContainerLow = colors.paper, surfaceContainer = colors.paper,
-        surfaceContainerHigh = colors.paper, surfaceContainerHighest = Color(0xFFEEEAF8),
-        primaryContainer = Color(0xFFE9E0FF), onPrimaryContainer = colors.text, secondaryContainer = Color(0xFFE9E0FF), onSecondaryContainer = colors.text,
-        outline = Color(0x402B1A66), outlineVariant = Color(0x1F2B1A66), error = colors.danger,
+        surfaceContainerHigh = colors.paper, surfaceContainerHighest = Color(0xFFEBECEF),
+        primaryContainer = Color(0xFFE2EDFF), onPrimaryContainer = colors.text, secondaryContainer = Color(0xFFE2EDFF), onSecondaryContainer = colors.text,
+        outline = Color(0x40262628), outlineVariant = Color(0x2024242C), error = colors.danger,
     ) else darkColorScheme(
-        primary = colors.accent, onPrimary = colors.onAccent, secondary = colors.accent, background = Color(0xFF100D18), onBackground = colors.text,
-        surface = Color(0xFF191424), onSurface = colors.text, surfaceVariant = Color(0xFF2A2439), onSurfaceVariant = colors.muted,
-        surfaceContainerLowest = Color(0xFF100D18), surfaceContainerLow = Color(0xFF191424), surfaceContainer = Color(0xFF1D182A),
-        surfaceContainerHigh = Color(0xFF221C30), surfaceContainerHighest = Color(0xFF2A2439),
-        primaryContainer = Color(0xFF3B2C6E), onPrimaryContainer = colors.text, secondaryContainer = Color(0xFF3B2C6E), onSecondaryContainer = colors.text,
-        outline = Color(0x40C7B6FF), outlineVariant = Color(0x2EC7B6FF), error = colors.danger,
+        primary = colors.accent, onPrimary = colors.onAccent, secondary = colors.accent, background = Color(0xFF101013), onBackground = colors.text,
+        surface = Color(0xFF171719), onSurface = colors.text, surfaceVariant = Color(0xFF252528), onSurfaceVariant = colors.muted,
+        surfaceContainerLowest = Color(0xFF101013), surfaceContainerLow = Color(0xFF171719), surfaceContainer = Color(0xFF1B1B1D),
+        surfaceContainerHigh = Color(0xFF202023), surfaceContainerHighest = Color(0xFF252528),
+        primaryContainer = Color(0xFF183B5E), onPrimaryContainer = colors.text, secondaryContainer = Color(0xFF183B5E), onSecondaryContainer = colors.text,
+        outline = Color(0x40FFFFFF), outlineVariant = Color(0x28FFFFFF), error = colors.danger,
     )
     MaterialTheme(colorScheme = scheme) {
         // 界面不是套在 Material 的 Surface 里的（底下是 GL 画面），默认文字颜色要自己给
@@ -190,7 +193,7 @@ fun InkTheme(colors: Ink, content: @Composable () -> Unit) {
     }
 }
 
-/** 整个应用的根：默认是白底紫罗兰的纸面；设置里可以把编辑面板换成深色。 */
+/** 整个应用的根：默认是浅色的纸面；设置里可以把编辑面板换成深色。 */
 @Composable
 fun LumiTheme(content: @Composable () -> Unit) = InkTheme(PaperInk, content)
 
@@ -395,8 +398,8 @@ fun PillButton(text: String, modifier: Modifier = Modifier, color: Color = ink.t
     val c = if (enabled) color else ink.faint
     Row(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .border(HairWidth, if (color == ink.text) ink.line else c.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+            .clip(CircleShape)
+            .background(if (color == ink.text) ink.well else c.copy(.10f))
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 34.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -418,7 +421,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun InkSwitch(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = "", onChange: (Boolean) -> Unit) {
     val thumb = animateDpAsState(if (checked) 20.dp else 3.dp, label = "开关滑块")
-    val track = if (checked) Color(0xFF28BF73) else ink.text.copy(.22f)
+    val track by animateColorAsState(if (checked) Color(0xFF30C866) else ink.text.copy(.20f), label = "开关背景")
     Box(
         modifier.size(width = 48.dp, height = 42.dp).clip(CircleShape).clickable(enabled = enabled) { onChange(!checked) }
             .semantics(mergeDescendants = true) { role = Role.Switch; this.selected = checked; if (label.isNotEmpty()) contentDescription = label },
@@ -588,8 +591,8 @@ fun NumberDialog(label: String, initial: Float, hint: String = "", onDismiss: ()
         fresh = false
     }
     Dialog(onDismissRequest = onDismiss) {
-        InkTheme(PaperInk) {
-            Column(Modifier.width(264.dp).clip(RoundedCornerShape(12.dp)).background(PaperInk.paper).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        InkTheme(if (ink.light) PaperInk else BenchInk) {
+            Column(Modifier.width(264.dp).glass(22, panel = true).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f), fontSize = 13.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (hint.isNotEmpty()) Text(hint, fontSize = 10.5.sp, color = ink.faint, maxLines = 1)
@@ -634,11 +637,21 @@ fun LumiSlider(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val active = if (enabled) ink.accent else ink.faint
-    val rest = ink.line
+    val rest = ink.text.copy(.19f)
+    val dragging by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val diameter by animateDpAsState(if (dragging || pressed) 24.dp else 18.dp,
+        spring(dampingRatio = .68f, stiffness = 620f), label = "滑杆手柄")
     Slider(
         value = value, onValueChange = onValueChange, valueRange = valueRange, enabled = enabled,
         onValueChangeFinished = onValueChangeFinished, modifier = modifier, interactionSource = interaction,
-        thumb = { Box(Modifier.size(18.dp).shadow(2.dp, CircleShape).background(if (enabled) Color.White else ink.faint, CircleShape)) },
+        thumb = {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(diameter).shadow(3.dp, CircleShape)
+                    .background(if (enabled) Color.White else ink.faint, CircleShape)
+                    .border(.7.dp, ink.text.copy(.12f), CircleShape))
+            }
+        },
         track = { state ->
             Canvas(Modifier.fillMaxWidth().height(11.dp)) {
                 val span = state.valueRange.endInclusive - state.valueRange.start

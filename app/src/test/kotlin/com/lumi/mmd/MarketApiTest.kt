@@ -1,0 +1,84 @@
+package com.lumi.mmd
+
+import com.lumi.mmd.core.*
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import javax.net.ssl.HttpsURLConnection
+import java.net.URL
+
+internal object MarketFixture : MarketApi {
+    override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean) =
+        Catalog(listOf(Work("$page", group.title + "样例 $page", "测试作者", "", 1, "")), 2, 2)
+    override fun detail(id: String) = WorkInfo(Work(id, "样例", "测试作者", "", 1, ""), "测试说明",
+        emptyList(), "禁止商用", "", downloadable = true, locked = false)
+    override fun files(id: String, password: String): List<Distribution> = error("未登录不得请求下载")
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MarketApiTest {
+    @Test fun sessionIsRestrictedToApi() {
+        assertNull(MarketSession.parse("user_uuid=demo"))
+        assertNull(MarketSession.parse("user_uuid=demo; access_token=a%0Ab"))
+        val auth = MarketSession.parse("user_uuid=demo; access_token=x%3Dy")!!
+        assertEquals("demo", auth.uid)
+        // The JDK intentionally masks Authorization when reading request properties.
+        fun connection(host: String) = object : HttpsURLConnection(URL("https://$host/")) {
+            val headers = mutableMapOf<String, String>()
+            override fun setRequestProperty(key: String, value: String) { headers[key] = value }
+            override fun connect() = error("test must not connect")
+            override fun usingProxy() = false
+            override fun disconnect() {}
+            override fun getCipherSuite() = ""
+            override fun getLocalCertificates() = null
+            override fun getServerCertificates() = null
+        }
+        val api = connection("api.aplaybox.com")
+        api.instanceFollowRedirects = true
+        assertTrue(runCatching { auth.authorize(api) }.isFailure)
+        api.instanceFollowRedirects = false
+        auth.authorize(api)
+        assertEquals("Bearer x=y", api.headers["Authorization"])
+        val other = connection("api.aplaybox.com.example.org")
+        other.instanceFollowRedirects = false
+        assertTrue(runCatching { auth.authorize(other) }.isFailure)
+    }
+
+    @Test fun categoriesAndPaging() {
+        assertEquals(listOf(1, 3, 2), Department.values().map { it.id })
+        val data = PlayBox.result(JSONObject("""{"data":{"status":1,"result":{"data":{
+            "last_page":10,"total":158,"data":[{"work_uuid":"abc","work_name":"方块","nick_name":"小林"}]
+        }}}}""")).getJSONObject("data")
+        val list = PlayBox.parseCatalog(data)
+        assertEquals(10, list.lastPage)
+        assertEquals(158, list.total)
+        assertEquals("小林", list.works.single().author)
+        assertEquals("abc", list.works.single().id)
+    }
+
+    @Test fun respectsConditions() {
+        val info = PlayBox.parseDetail(JSONObject("""{"work_uuid":"test","work_name":"舞台",
+            "download_password_on":1,"download_permission":0,"allow_commercial":0,
+            "allow_modify":1,"work_download_rules":{"like_status":1,"follow_length":-1}}"""))
+        assertTrue(info.locked)
+        assertFalse(info.downloadable)
+        assertEquals("禁止商用  ·  允许修改", info.permissions)
+        assertEquals("点赞", info.requirements)
+        assertTrue(runCatching { PlayBox.result(JSONObject("""{"data":{"status":0}}""")) }.exceptionOrNull() is MarketError)
+        assertTrue(runCatching {
+            PlayBox.parseFiles(JSONObject("""{"work_download_rules_required":["like"],"data":[{"url":"https://oss.aplaybox.com/a.zip"}]}"""))
+        }.exceptionOrNull() is MarketError)
+    }
+
+    @Test fun fileNamesAndSchemes() {
+        fun parse(link: String) = PlayBox.parseFiles(JSONObject("""{"data":[{"url":"$link"}]}""")).single()
+        assertEquals("model.zip", parse("https://oss.aplaybox.com/model.zip?q=private").name)
+        for (link in listOf("file:///x", "http://example.com/a.zip", "https://a@b.com/data", "https://localhost/data", "https://oss.aplaybox.com:1234/x")) {
+            assertTrue(runCatching { parse(link) }.isFailure)
+        }
+    }
+}

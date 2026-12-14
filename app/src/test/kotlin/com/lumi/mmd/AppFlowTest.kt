@@ -1,5 +1,7 @@
 package com.lumi.mmd
 
+import com.lumi.mmd.ui.LocalMarket
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -188,7 +190,7 @@ class AppFlowTest {
             )
         }
         backdrop = view
-        rule.setContent { TestRoot { MainScreen(controller, view) } }
+        rule.setContent { TestRoot { CompositionLocalProvider(LocalMarket provides MarketFixture) { MainScreen(controller, view) } } }
         settle()
     }
 
@@ -623,6 +625,25 @@ class AppFlowTest {
         rule.onNodeWithText("模之屋").assertExists()
         tapText("配件")
         tapText("场景")
+        waitForText("场景样例 1")
+        tapIcon("下一页")
+        waitForText("场景样例 2")
+        tapText("场景样例 2")
+        waitForText("登录后下载")
+        rule.onNodeWithText("禁止商用").assertExists()
+        tapIcon("返回市场")
+        rule.onNodeWithText("场景样例 2").assertExists()
+        tapText("登录")
+        rule.onNodeWithText("登录模之屋").assertExists()
+        rule.runOnIdle {
+            val store = android.webkit.CookieManager.getInstance()
+            store.setCookie("https://www.aplaybox.com/", "user_uuid=fixture; Path=/")
+            store.setCookie("https://www.aplaybox.com/", "access_token=fixture; Path=/")
+        }
+        rule.mainClock.advanceTimeBy(900)
+        waitForText("退出登录")
+        tapText("退出登录")
+        rule.onNodeWithText("登录").assertExists()
         tapIcon("关闭市场")
         rule.onNodeWithText("进入编辑器").assertExists()
         tapText("建模")
@@ -1099,6 +1120,15 @@ class AppFlowTest {
         val dir = System.getProperty("lumi.assets").orEmpty().ifEmpty { null }?.let { File(it) }?.takeIf { File(it, "model.pmx").isFile }
         start(dir?.let { File(it, "backdrop_tall_view.png") })
         shot("home_portrait")
+        tapIcon("浅色主题")
+        assertTrue(!controller.prefs.value.darkUi)
+        shot("home_light")
+        tapIcon("收起侧栏")
+        shot("home_collapsed")
+        tapIcon("展开侧栏")
+        tapIcon("搜索工具和模型")
+        tapIcon("关闭搜索")
+        tapIcon("深色主题")
         enterEditor()
         rule.onNodeWithText("场景还是空的").assertExists()
         shot("P0_empty")
