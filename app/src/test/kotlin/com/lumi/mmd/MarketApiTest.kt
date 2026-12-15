@@ -1,6 +1,8 @@
 package com.lumi.mmd
 
 import com.lumi.mmd.core.*
+import com.lumi.mmd.ui.allowedLoginPage
+import android.net.Uri
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,16 +13,46 @@ import javax.net.ssl.HttpsURLConnection
 import java.net.URL
 
 internal object MarketFixture : MarketApi {
-    override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean) =
+    override fun verify(session: MarketSession): MarketAccount = when (session.uid) {
+        "expired" -> throw MarketError("登录失效", true)
+        "offline" -> throw java.io.IOException()
+        else -> MarketAccount(session, "测试用户")
+    }
+    override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?) =
         Catalog(listOf(Work("$page", group.title + "样例 $page", "测试作者", "", 1, "")), 2, 2)
-    override fun detail(id: String) = WorkInfo(Work(id, "样例", "测试作者", "", 1, ""), "测试说明",
+    override fun detail(id: String, session: MarketSession?) = WorkInfo(Work(id, "样例", "测试作者", "", 1, ""), "测试说明",
         emptyList(), "禁止商用", "", downloadable = true, locked = false)
-    override fun files(id: String, password: String): List<Distribution> = error("未登录不得请求下载")
+    override fun files(id: String, password: String, session: MarketSession): List<Distribution> = error("未登录不得请求下载")
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MarketApiTest {
+    @Test fun domesticCookiePairIsAtomic() {
+        val pair = "access_token_cookie=abc%3D%3D; user_uuid_cookie=mainland"
+        assertEquals("mainland", MarketSession.parse("user_uuid=old; access_token=old; $pair")!!.uid)
+        assertNull(MarketSession.parse("user_uuid_cookie=one; access_token=two"))
+        assertNull(MarketSession.parse("user_uuid=old; access_token=old; access_token_cookie=; user_uuid_cookie="))
+        assertNull(MarketSession.parse("user_uuid_cookie=one; access_token_cookie=null"))
+        assertNull(MarketSession.parse("user_uuid_cookie=one; access_token_cookie=a%0Db"))
+        val candidate = MarketSession.parse(pair)!!
+        assertEquals("昵称", PlayBox.account(JSONObject("""{"nick_name":"昵称","user_uuid":"mainland"}"""), candidate).nickname)
+        assertTrue(runCatching { PlayBox.account(JSONObject(), candidate) }.exceptionOrNull() is MarketError)
+        val bad = runCatching { PlayBox.account(JSONObject("""{"nick_name":"用户","user_uuid":"other"}"""), candidate) }
+        assertTrue((bad.exceptionOrNull() as MarketError).expired)
+    }
+
+    @Test fun loginAllowsMainlandRedirectsOnly() {
+        val home = MarketDownload.HOME
+        for (url in listOf(home, home + "login?code=demo&state=demo", home + "findback", home + "bind",
+            "https://passport.bilibili.com/register/pc_oauth2.html")) assertTrue(url, allowedLoginPage(Uri.parse(url)))
+        for (url in listOf("http://www.aplaybox.com/login", "https://www.aplaybox.com.bad.org/login",
+            "https://passport.bilibili.com.bad.org/", "https://www.aplaybox.com:8888/login",
+            "https://bad.org@www.aplaybox.com/login", home + "search", "file:///login")) {
+            assertFalse(url, allowedLoginPage(Uri.parse(url)))
+        }
+    }
+
     @Test fun sessionIsRestrictedToApi() {
         assertNull(MarketSession.parse("user_uuid=demo"))
         assertNull(MarketSession.parse("user_uuid=demo; access_token=a%0Ab"))

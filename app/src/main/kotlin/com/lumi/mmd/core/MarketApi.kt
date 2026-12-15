@@ -26,10 +26,13 @@ internal data class WorkInfo(
 internal class Distribution(val link: String, val name: String)
 internal class MarketError(val notice: String, val expired: Boolean = false) : Exception(notice)
 
+internal class MarketAccount(val session: MarketSession, val nickname: String)
+
 internal interface MarketApi {
-    fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean): Catalog
-    fun detail(id: String): WorkInfo
-    fun files(id: String, password: String): List<Distribution>
+    fun verify(session: MarketSession): MarketAccount
+    fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?): Catalog
+    fun detail(id: String, session: MarketSession?): WorkInfo
+    fun files(id: String, password: String, session: MarketSession): List<Distribution>
 }
 
 // Only WebView's private cookie store persists login state. Never place credentials in
@@ -48,22 +51,22 @@ internal class MarketSession private constructor(val uid: String, private val to
             val fields = cookies?.split(';')?.associate {
                 it.substringBefore('=').trim() to Uri.decode(it.substringAfter('=', "").trim())
             } ?: return null
-            val uid = fields["user_uuid"]?.takeIf { it.isNotBlank() } ?: return null
-            val token = fields["access_token"]?.takeIf { it.isNotBlank() && it.all { c -> c.code in 33..126 } } ?: return null
-            return MarketSession(uid, token)
+            // The mainland web client names its persistent domain cookies differently
+            // from its local storage keys. Never combine halves of different pairs.
+            val suffix = if ("user_uuid_cookie" in fields || "access_token_cookie" in fields) "_cookie" else ""
+            fun field(name: String) = fields[name + suffix]?.removeSurrounding("\"")?.takeIf {
+                it.isNotEmpty() && it != "undefined" && it != "null" && it.all { c -> c.code in 33..126 }
+            }
+            return MarketSession(field("user_uuid") ?: return null, field("access_token") ?: return null)
         }
 
         fun clear() {
+            // Login is the app's only WebView. Clear this app's isolated site storage
+            // too, so the SPA cannot rebuild a logged-out session from local storage.
             val store = CookieManager.getInstance()
-            // WebView is used exclusively by the market. Clear this site's cookies, including path=/ domain cookies.
-            for (key in store.getCookie(MarketDownload.HOME).orEmpty().split(';').map { it.substringBefore('=').trim() }) {
-                if (key.isEmpty()) continue
-                for (domain in listOf("", "; Domain=aplaybox.com", "; Domain=www.aplaybox.com")) {
-                    store.setCookie(MarketDownload.HOME, "$key=; Max-Age=0; Path=/; Secure$domain")
-                }
-            }
+            store.removeAllCookies(null)
             store.flush()
-            WebStorage.getInstance().deleteOrigin(MarketDownload.HOME.trimEnd('/'))
+            WebStorage.getInstance().deleteAllData()
         }
     }
 }
@@ -81,7 +84,7 @@ internal fun InputStream.limitedBytes(max: Int): ByteArray {
 
 internal object PlayBox : MarketApi {
     private fun post(action: String, body: JSONObject, session: MarketSession?): JSONObject {
-        val connection = URL("https://api.aplaybox.com/api/web/v1/work/$action").openConnection() as HttpsURLConnection
+        val connection = URL("https://api.aplaybox.com/api/web/v1/$action").openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12000
@@ -90,6 +93,7 @@ internal object PlayBox : MarketApi {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("language", "cn")
+            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
             connection.setRequestProperty("Referer", MarketDownload.HOME)
             connection.setRequestProperty("Origin", MarketDownload.HOME.trimEnd('/'))
             session?.authorize(connection)
@@ -111,16 +115,28 @@ internal object PlayBox : MarketApi {
         return data.getJSONObject("result")
     }
 
+    override fun verify(session: MarketSession): MarketAccount {
+        // Use the same authenticated profile endpoint as the site's navigation bar.
+        val profile = post("user/getMyBasicInfoLess", JSONObject(), session).getJSONObject("data")
+        return account(profile, session)
+    }
+
+    internal fun account(profile: JSONObject, session: MarketSession): MarketAccount {
+        val uid = profile.optString("user_uuid").takeUnless { profile.isNull("user_uuid") || it.isBlank() }
+        if (uid != null && uid != session.uid) throw MarketError("账号信息不一致，请重新登录", true)
+        if (profile.isNull("nick_name")) throw MarketError("未能确认模之屋账号，请重试")
+        return MarketAccount(session, profile.getString("nick_name").take(48).ifBlank { "已登录" })
+    }
+
     private fun identity(session: MarketSession?) = JSONObject()
         .put("is_login", if (session != null) 1 else 0).put("user_uid", session?.uid ?: "")
 
-    override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean): Catalog {
-        val session = MarketSession.read()
+    override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?): Catalog {
         val body = identity(session).put("type", 1).put("work_category_id", group.id)
             .put("work_format_id", if (mmdOnly) 1 else -1).put("download_type", 1)
             .put("keyword", keyword).put("sort_by", sort).put("user_title_type_id", 0)
             .put("current_page", page).put("per_page", 16).put("page_type", 1)
-        return parseCatalog(post("search", body, session).getJSONObject("data"))
+        return parseCatalog(post("work/search", body, session).getJSONObject("data"))
     }
 
     private fun work(o: JSONObject) = Work(o.getString("work_uuid"), o.getString("work_name"),
@@ -131,9 +147,8 @@ internal object PlayBox : MarketApi {
         return Catalog(List(rows.length()) { work(rows.getJSONObject(it)) }, data.optInt("last_page", 1), data.optInt("total"))
     }
 
-    override fun detail(id: String): WorkInfo {
-        val session = MarketSession.read()
-        return parseDetail(post("getWorkDetails", identity(session).put("work_uuid", id).put("work_type_id", 1), session)
+    override fun detail(id: String, session: MarketSession?): WorkInfo {
+        return parseDetail(post("work/getWorkDetails", identity(session).put("work_uuid", id).put("work_type_id", 1), session)
             .getJSONObject("data"))
     }
 
@@ -158,13 +173,12 @@ internal object PlayBox : MarketApi {
             data.optInt("download_permission") == 1, data.optInt("download_password_on") == 1)
     }
 
-    override fun files(id: String, password: String): List<Distribution> {
-        val session = MarketSession.read() ?: throw MarketError("请先登录模之屋", true)
-        if (post("getDownloadCaptchaShowStatus", JSONObject(), session).optInt("data", -1) != 0)
+    override fun files(id: String, password: String, session: MarketSession): List<Distribution> {
+        if (post("work/getDownloadCaptchaShowStatus", JSONObject(), session).optInt("data", -1) != 0)
             throw MarketError("需要官网验证，请在浏览器完成验证并下载后导入")
         val body = JSONObject().put("work_type_id", 1).put("work_uuid", id).put("is_camera", 0)
             .put("download_password", password).put("ticket", "").put("randstr", "")
-        return parseFiles(post("downloadWorkNewV2", body, session))
+        return parseFiles(post("work/downloadWorkNewV2", body, session))
     }
 
     internal fun parseFiles(result: JSONObject): List<Distribution> {

@@ -618,6 +618,34 @@ class AppFlowTest {
         m = m2
     }
 
+    private fun marketCookies(uid: String) {
+        rule.runOnIdle {
+            val store = android.webkit.CookieManager.getInstance()
+            val home = com.lumi.mmd.core.MarketDownload.HOME
+            val attributes = "; Path=/; Domain=.aplaybox.com; Max-Age=3600"
+            store.setCookie(home, "user_uuid_cookie=$uid$attributes")
+            store.setCookie(home, "access_token_cookie=fixture$attributes")
+            store.flush()
+        }
+    }
+
+    @Test fun marketSessionRecovery() = guarded("market_session") {
+        start()
+        marketCookies("offline")
+        tapText("市场")
+        waitForText("重新验证")
+        rule.onNodeWithText("退出登录").assertDoesNotExist()
+        tapText("先逛市场")
+        waitForText("模型样例 1")
+        assertEquals("offline", com.lumi.mmd.core.MarketSession.read()?.uid)
+        tapIcon("关闭市场")
+        marketCookies("expired")
+        tapText("市场")
+        waitForText("模型样例 1")
+        assertTrue(com.lumi.mmd.core.MarketSession.read() == null)
+        rule.onNodeWithText("登录").assertExists()
+    }
+
     // Home shortcuts
     @Test fun dockAndMarket() = guarded("dock") {
         start()
@@ -635,15 +663,20 @@ class AppFlowTest {
         rule.onNodeWithText("场景样例 2").assertExists()
         tapText("登录")
         rule.onNodeWithText("登录模之屋").assertExists()
-        rule.runOnIdle {
-            val store = android.webkit.CookieManager.getInstance()
-            store.setCookie("https://www.aplaybox.com/", "user_uuid=fixture; Path=/")
-            store.setCookie("https://www.aplaybox.com/", "access_token=fixture; Path=/")
-        }
+        marketCookies("fixture")
         rule.mainClock.advanceTimeBy(900)
+        waitForText("退出登录")
+        rule.onNodeWithText("国内版  ·  测试用户").assertExists()
+        waitForText("场景样例 2")
+        tapIcon("关闭市场")
+        tapText("市场")
         waitForText("退出登录")
         tapText("退出登录")
         rule.onNodeWithText("登录").assertExists()
+        tapIcon("关闭市场")
+        tapText("市场")
+        waitForText("模型样例 1")
+        rule.onNodeWithText("退出登录").assertDoesNotExist()
         tapIcon("关闭市场")
         rule.onNodeWithText("进入编辑器").assertExists()
         tapText("建模")

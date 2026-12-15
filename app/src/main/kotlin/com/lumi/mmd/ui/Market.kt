@@ -2,6 +2,7 @@ package com.lumi.mmd.ui
 
 import android.annotation.SuppressLint
 import android.webkit.*
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -44,7 +45,11 @@ private suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): 
 @Composable
 internal fun Market(controller: SceneController, onImport: () -> Unit, close: () -> Unit) {
     val api = LocalMarket.current
-    var signed by remember { mutableStateOf(MarketSession.read() != null) }
+    var account by remember { mutableStateOf<MarketAccount?>(null) }
+    var pending by remember { mutableStateOf(MarketSession.read()) }
+    var checkError by remember { mutableStateOf("") }
+    var checkAttempt by remember { mutableIntStateOf(0) }
+    val session = account?.session
     var login by remember { mutableStateOf(false) }
     var group by remember { mutableStateOf(Department.MODEL) }
     var keyword by remember { mutableStateOf("") }
@@ -58,17 +63,38 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
     var error by remember { mutableStateOf("") }
     fun disconnect() {
         MarketSession.clear()
-        signed = false
+        pending = null
+        account = null
+        checkError = ""
+    }
+    fun startLogin() {
+        pending = MarketSession.read()
+        login = pending == null
+    }
+    fun expired() {
+        disconnect()
+        controller.toast("登录已失效，请重新登录")
+    }
+    LaunchedEffect(pending, checkAttempt) {
+        val candidate = pending ?: return@LaunchedEffect
+        checkError = ""
+        val verified = request({
+            if (it.expired) expired() else checkError = "暂时无法验证账号，已保留本机登录态"
+        }) { api.verify(candidate) } ?: return@LaunchedEffect
+        account = verified
+        pending = null
     }
     fun back() {
         when {
             login -> login = false
+            pending != null -> pending = null
             selected != null -> selected = null
             else -> close()
         }
     }
     BackHandler { back() }
-    LaunchedEffect(group, keyword, sort, mmd, page, refresh, signed) {
+    LaunchedEffect(group, keyword, sort, mmd, page, refresh, session, pending) {
+        if (pending != null) return@LaunchedEffect
         error = ""
         result = null
         if (keyword.isNotBlank()) delay(350)
@@ -77,30 +103,45 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
         val order = sort
         val number = page
         val only = mmd
-        result = request({ if (it.expired && signed) disconnect() else error = it.notice }) {
-            api.catalog(category, query, order, number, only)
+        result = request({ if (it.expired && session != null) expired() else error = it.notice }) {
+            api.catalog(category, query, order, number, only, session)
         }
         grid.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize().blockTouches().background(ink.paper).windowInsetsPadding(WindowInsets.safeDrawing)
         .imePadding().padding(horizontal = 14.dp)) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            BareIcon(if (selected == null && !login) LumiIcons.Close else LumiIcons.ChevronLeft,
-                when { login -> "取消登录"; selected != null -> "返回市场"; else -> "关闭市场" }) { back() }
-            Text(if (login) "登录模之屋" else "模之屋", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            if (login) Text("www.aplaybox.com", fontSize = 12.sp, color = ink.muted)
-            else SolidButton(if (signed) "退出登录" else "登录", icon = LumiIcons.Person) {
-                if (signed) disconnect() else login = true
+            val checking = pending != null
+            BareIcon(if (selected == null && !login && !checking) LumiIcons.Close else LumiIcons.ChevronLeft,
+                when { login -> "取消登录"; checking -> "取消验证"; selected != null -> "返回市场"; else -> "关闭市场" }) { back() }
+            Column(Modifier.weight(1f)) {
+                Text(if (login) "登录模之屋" else "模之屋", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("国内版  ·  " + (account?.nickname ?: "简体中文"), color = ink.muted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!login && !checking) SolidButton(if (session != null) "退出登录" else "登录", icon = LumiIcons.Person) {
+                if (session != null) disconnect() else startLogin()
             }
         }
         val work = selected
         when {
-            login -> Login {
-                signed = true
+            login -> Login { candidate ->
                 login = false
+                pending = candidate
             }
-            work != null -> key(work.id, signed) {
-                Detail(api, work, group, signed, { login = true }, { disconnect() }) {
+            pending != null -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (checkError.isBlank()) {
+                    Loading()
+                    Text("正在验证模之屋账号…", color = ink.muted)
+                } else {
+                    Retry(checkError, "重新验证") { checkAttempt++ }
+                    SolidButton("重新登录") { disconnect(); login = true }
+                    Text("先逛市场", Modifier.clickable { pending = null }.padding(16.dp), color = ink.accent)
+                }
+            }
+            work != null -> key(work.id, session) {
+                Detail(api, work, group, session, { startLogin() }, { expired() }) {
                     controller.importMarket(it, group.slot)
                     onImport()
                     close()
@@ -156,7 +197,7 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
 }
 
 @Composable
-private fun Detail(api: MarketApi, item: Work, group: Department, signed: Boolean,
+private fun Detail(api: MarketApi, item: Work, group: Department, session: MarketSession?,
                    login: () -> Unit, expired: () -> Unit, import: (Distribution) -> Unit) {
     var info by remember { mutableStateOf<WorkInfo?>(null) }
     var error by remember { mutableStateOf("") }
@@ -165,10 +206,10 @@ private fun Detail(api: MarketApi, item: Work, group: Department, signed: Boolea
     var files by remember { mutableStateOf(emptyList<Distribution>()) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val failed: (MarketError) -> Unit = { if (signed && it.expired) expired() else error = it.notice }
+    val failed: (MarketError) -> Unit = { if (session != null && it.expired) expired() else error = it.notice }
     LaunchedEffect(retry) {
         error = ""
-        info = request(failed) { api.detail(item.id) }
+        info = request(failed) { api.detail(item.id, session) }
     }
     val data = info
     if (data == null) {
@@ -188,7 +229,7 @@ private fun Detail(api: MarketApi, item: Work, group: Department, signed: Boolea
         Text("请遵守作者的使用条款。支持 ZIP 和单模型文件。", color = ink.muted, fontSize = 13.sp)
         if (error.isNotEmpty()) Text(error, color = ink.danger)
         when {
-            !signed -> SolidButton("登录后下载", onClick = login)
+            session == null -> SolidButton("登录后下载", onClick = login)
             !data.downloadable -> Text("作者未开放下载", color = ink.muted)
             busy -> Loading()
             files.isNotEmpty() -> {
@@ -206,7 +247,7 @@ private fun Detail(api: MarketApi, item: Work, group: Department, signed: Boolea
                         busy = true
                         error = ""
                         scope.launch {
-                            files = request(failed) { api.files(item.id, input) }.orEmpty()
+                            files = request(failed) { api.files(item.id, input, session) }.orEmpty()
                             busy = false
                         }
                     }
@@ -247,14 +288,37 @@ private fun Loading() {
     }
 }
 
+internal fun allowedLoginPage(uri: Uri): Boolean {
+    if (uri.scheme != "https" || uri.port !in listOf(-1, 443) || uri.userInfo != null) return false
+    return when (uri.host) {
+        "www.aplaybox.com" -> uri.path?.trimEnd('/') in setOf("", "/login", "/register", "/findback", "/bind")
+        "passport.bilibili.com" -> true
+        else -> false
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Login(done: () -> Unit) {
+private fun Login(done: (MarketSession) -> Unit) {
     var pageError by remember { mutableStateOf(false) }
+    var host by remember { mutableStateOf("www.aplaybox.com") }
+    // Cookie changes from SPA logins do not necessarily trigger a page navigation.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val candidate = MarketSession.read()
+            if (candidate != null) {
+                withContext(Dispatchers.IO) { CookieManager.getInstance().flush() }
+                done(candidate)
+                break
+            }
+            delay(450)
+        }
+    }
     if (pageError) {
         Retry("无法打开模之屋登录页，请检查网络") { pageError = false }
         return
     }
+    Text(host, color = ink.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
     AndroidView(factory = { context ->
         WebView(context).apply {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -268,21 +332,21 @@ private fun Login(done: () -> Unit) {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    host = Uri.parse(url).host.orEmpty()
+                }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (request.isForMainFrame) pageError = true
                 }
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val uri = request.url
-                    return uri.scheme != "https" || (request.isForMainFrame &&
-                        (uri.host != "www.aplaybox.com" || uri.path?.trimEnd('/') !in listOf("/login", "/register", "/forget")))
-                }
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    if (request.isForMainFrame) !allowedLoginPage(request.url) else request.url.scheme != "https"
             }
-            loadUrl(MarketDownload.HOME + "login")
+            // Set only the site's own locale preference before it can auto-select
+            // another language from the IP address. No JS bridge or form access.
+            loadDataWithBaseURL(MarketDownload.HOME,
+                """<script>try{localStorage.setItem('language',JSON.stringify('cn'))}catch(e){}
+                    location.replace('https://www.aplaybox.com/login')</script>""",
+                "text/html", "UTF-8", null)
         }
     }, modifier = Modifier.fillMaxSize(), onRelease = { it.stopLoading(); it.destroy() })
-    LaunchedEffect(Unit) {
-        while (MarketSession.read() == null) delay(650)
-        CookieManager.getInstance().flush()
-        done()
-    }
 }
