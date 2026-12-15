@@ -2985,6 +2985,7 @@ class SceneController(private val context: Context) : McpHost {
 
     // ---- 新手教程 ----
 
+    internal val assistant by lazy { Assistant(this) }
     private val _tutorial = MutableStateFlow(false)
     /** 是否要显示新手教程。 */
     val tutorial: StateFlow<Boolean> = _tutorial

@@ -164,6 +164,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     val texturePrompt by controller.texturePrompt.collectAsState()
     val modelChoice by controller.modelChoice.collectAsState()
     /** 菜单卡片停在哪一层：null = 没打开，"" = 第一层。 */
+    val tour = remember { Walkthrough() }
     var route by remember { mutableStateOf<String?>(null) }
     var marketName by remember { mutableStateOf<String?>(null) }
     val homeState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -171,6 +172,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     var hideUi by remember { mutableStateOf(false) }
     LaunchedEffect(incoming) {
         if (incoming > 0) {
+            tour.move(-1)
             home = false
             hideUi = false
             route = null
@@ -213,6 +215,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     }
     BackHandler(enabled = !home || route != null || tutorial) {
         when {
+            tour.step >= 0 -> tour.move(-1)
             tutorial -> controller.showTutorial(false)
             route != null -> route = if (route.isNullOrEmpty() || (home && !route.orEmpty().contains("/"))) null else parentRoute(route!!)
             hideUi -> hideUi = false
@@ -249,6 +252,15 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     val pickDir: () -> Unit = { try { pickFolder.launch(null) } catch (e: Exception) { controller.toast("无法打开系统的文件夹选择器") } }
 
     var studio by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(tour.step, barOpen, route, incoming) {
+        when (tour.step) {
+            0 -> if (barOpen) tour.move(1)
+            1 -> if (!barOpen) tour.move(2)
+            2 -> if (route == "") tour.move(3)
+            3 -> if (route != "") tour.move(-1)
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWalkthrough provides tour) {
     SceneLayers(glView, visible = (!home || studio) && route != "market" && route != "downloads" && !hideUi) {
         BoxSelectOverlay(controller)
 
@@ -349,7 +361,17 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
                 }
             }
 
-            if (tutorial) Tutorial(onDone = { controller.showTutorial(false) })
+            if (tutorial) Tutorial(onDone = { controller.showTutorial(false) }, practice = {
+                controller.showTutorial(false)
+                home = false
+                studio = false
+                hideUi = false
+                barOpen = false
+                route = null
+                tour.move(0)
+            }, canPractice = !bench && !control.on && loading.isEmpty())
+            WalkthroughOverlay(tour)
+        }
         }
     }
 }
@@ -398,7 +420,7 @@ private fun HomeChrome(
                     if (state.canUndo) BareIcon(LumiIcons.Undo, "撤销") { controller.undo() }
                     BareIcon(LumiIcons.Plus, "添加", iconSize = 21.dp, tint = ink.accent, onClick = onAdd)
                     BareIcon(LumiIcons.Edit, "编辑", onClick = onEdit)
-                    BareIcon(LumiIcons.More, "菜单", iconSize = 22.dp, onClick = onMenu)
+                    BareIcon(LumiIcons.More, "菜单", Modifier.guideTarget(2), iconSize = 22.dp, onClick = onMenu)
                 }
             }
             if (!empty && lead != null && !wide) {
@@ -452,7 +474,7 @@ private fun HomeChrome(
                         Scrubber(controller, play, Modifier.weight(1f).padding(horizontal = 10.dp))
                         Text(formatTime(play.maxFrame.toFloat()), fontSize = 12.sp, fontFamily = Mono, color = ink.muted)
                         if (wide) { HSpace(10); ViewWords(controller, state) }
-                        BareIcon(LumiIcons.ChevronDown, "收起播放条", size = 40.dp, iconSize = 15.dp) { onBar(false) }
+                        BareIcon(LumiIcons.ChevronDown, "收起播放条", Modifier.guideTarget(1), size = 40.dp, iconSize = 15.dp) { onBar(false) }
                     }
                 }
             } else {
@@ -462,7 +484,7 @@ private fun HomeChrome(
                     Row(Modifier.clip(pill), verticalAlignment = Alignment.CenterVertically) {
                         BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放", size = 42.dp, iconSize = 18.dp) { controller.togglePlay() }
                         Row(
-                            Modifier.clip(pill).clickable { onBar(true) }.padding(start = 2.dp, end = 12.dp).height(42.dp).semantics(mergeDescendants = true) { contentDescription = "展开播放条" },
+                            Modifier.guideTarget(0).clip(pill).clickable { onBar(true) }.padding(start = 2.dp, end = 12.dp).height(42.dp).semantics(mergeDescendants = true) { contentDescription = "展开播放条" },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (play.maxFrame > 0) Text(formatTime(play.frame) + " / " + formatTime(play.maxFrame.toFloat()), Modifier.padding(end = 6.dp), fontSize = 11.5.sp, fontFamily = Mono)

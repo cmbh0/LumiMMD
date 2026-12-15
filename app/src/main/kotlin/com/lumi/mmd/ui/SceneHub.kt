@@ -58,6 +58,7 @@ internal fun SceneHub(
         Tool("导入", LumiIcons.Plus, pick),
         Tool("市场", LumiIcons.Globe) { open("market") },
         Tool("资源库", LumiIcons.Folder) { open("library") },
+        Tool("AI 助手", LumiIcons.Robot) { open("assistant") },
         Tool("新手教程", LumiIcons.Help) { controller.showTutorial(true) }
     )
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -161,7 +162,7 @@ private fun Shortcuts(tools: List<Tool>, labels: List<String>) {
     Hairline(Modifier.padding(vertical = 4.dp))
     for (i in tools.indices step 2) Row {
         for (index in i..i+1) Box(Modifier.weight(1f)) {
-            ToolLine(tools[index].copy(name = labels[index]), compact = true)
+            if (index in tools.indices) ToolLine(tools[index].copy(name = labels[index]), compact = true)
         }
     }
 }

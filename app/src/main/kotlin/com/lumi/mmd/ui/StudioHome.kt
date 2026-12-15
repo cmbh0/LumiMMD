@@ -80,6 +80,7 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
         Tool("灯光与画面", LumiIcons.Sun) { open("look") },
         Tool("物理", LumiIcons.Wind) { open("physics") },
         Tool("导出作品", LumiIcons.Export) { open("export") },
+        Tool("AI 助手", LumiIcons.Robot) { open("assistant") },
         Tool("AI 操作", LumiIcons.Robot) { open("mcp") }
     )
     val occupied = state.models.isNotEmpty() || state.play.lanes.any { it.clips.isNotEmpty() } ||
@@ -157,7 +158,7 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
                                     } else { online(); Spacer(Modifier.height(16.dp)); local() }
                                     Spacer(Modifier.height(16.dp))
                                     HomeHeading("创作工具", "打开工作台，或从零开始建模")
-                                    Group(tools.take(4))
+                                    Group(tools.take(4) + tools.first { it.name == "AI 助手" })
                                 }
                                 1 -> News()
                                 else -> {

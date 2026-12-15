@@ -81,6 +81,7 @@ private fun titleOf(route: String, state: UiState): String {
         last == "stage" -> "舞台与背景"
         last == "look" -> "灯光与画面"
         last == "export" -> "导出"
+        last == "assistant" -> "AI 助手"
         last == "mcp" -> "AI 操作"
         last == "library" -> "资源库"
         last == "settings" -> "设置"
@@ -102,7 +103,7 @@ fun MenuCard(
     controller: SceneController, state: UiState, play: PlaybackUi, prefs: RenderPrefs, mcp: McpUi,
     route: String, wide: Boolean, onRoute: (String?) -> Unit, onPick: (Int, Int) -> Unit, onPickFolder: () -> Unit,
 ) {
-    val full = route.substringBefore('/') in setOf("library","settings","mcp","export","script","clips","create") || route.startsWith("pick")
+    val full = route.substringBefore('/') in setOf("library","settings","mcp","assistant","export","script","clips","create") || route.startsWith("pick")
     if (!full) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(.18f)).pointerInput(Unit) { detectTapGestures { onRoute(null) } })
     InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
         Box(Modifier.fillMaxSize().then(if(full) Modifier.background(ink.paper).blockTouches() else Modifier).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp), contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter) {
@@ -136,7 +137,9 @@ fun MenuCard(
                 val last = route.substringAfterLast('/')
                 key(route) {
                     val scriptId = if (last.startsWith("lua") && last != "luaconsole" && last != "luaapi") last.drop(3).toIntOrNull() else null
-                    if (last == "library" || last == "mcp") {
+                    if (last == "assistant") {
+                        AssistantPanel(controller, state) { go("mcp") }
+                    } else if (last == "library" || last == "mcp") {
                         // 这两页自己会滚动（资源库是懒加载的长列表），不能再套一层滚动
                         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
                             if (last == "library") LibraryPanel(controller, state, close) else McpPanel(controller, mcp)
@@ -217,6 +220,7 @@ private fun RootSection(controller: SceneController, state: UiState, prefs: Rend
     val stage = state.models.firstOrNull { it.kind == ModelInstance.KIND_STAGE }
     val running = state.play.scripts.count { it.running }
     MenuGroup {
+        ListRow("AI 助手", modifier = Modifier.guideTarget(3), icon = LumiIcons.Robot, value = "对话与编辑", chevron = true) { go("assistant") }
         ListRow("模型市场", icon = LumiIcons.Folder, value = "模之屋", chevron = true) { go("market") }
         ListRow("角色", icon = LumiIcons.Person, value = when (state.models.size) { 0 -> "还没有"; 1 -> state.models[0].name; else -> "${state.models.size} 个" }, chevron = true) { go("cast") }
         ListRow("动作与音乐", icon = LumiIcons.Play, value = listOfNotNull(lead?.motionFile?.takeIf { it.isNotEmpty() }, state.audioName.takeIf { it.isNotEmpty() }).joinToString(" · "), chevron = true) { go("clips") }

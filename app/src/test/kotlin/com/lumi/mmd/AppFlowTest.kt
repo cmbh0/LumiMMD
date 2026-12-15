@@ -435,6 +435,86 @@ class AppFlowTest {
 
     private fun enterEditor() { tapText("进入编辑器") }
 
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun assistantGuidedFlow() = guarded("guided") {
+        tall = true
+        start()
+        tapText("新手教程")
+        tapText("暂停演示")
+        tapText("继续演示")
+        tapText("重播")
+        tapText("跟着操作")
+        rule.mainClock.advanceTimeBy(500)
+        shot("tour_bar")
+        fun press(label: String) {
+            rule.onNodeWithContentDescription(label).performTouchInput { down(center); up() }
+            ui()
+        }
+        press("展开播放条")
+        waitForText("收起播放条")
+        press("收起播放条")
+        waitForText("打开编辑菜单")
+        press("菜单")
+        waitForText("进入 AI 助手")
+        rule.mainClock.advanceTimeBy(500)
+        shot("tour_ai")
+        rule.onNodeWithText("AI 助手").performTouchInput { down(center); up() }
+        waitForText("连接在线模型")
+        tapText("切换到鸣潮")
+        waitForText("确认执行")
+        assertEquals("mmd", controller.state.value.style.preset.id)
+        tapText("放弃")
+        rule.onAllNodesWithText("切换到鸣潮").onLast().performClick(); ui()
+        tapText("确认执行")
+        await("材质预设") { controller.state.value.style.preset.id == "wuwa" }
+        assertFalse(controller.mcp.value.running)
+        waitForText("已完成 1 步，点「完成」查看场景。")
+        tapText("创建小桌子")
+        waitForText("确认执行")
+        shot("assistant_plan")
+        tapText("确认执行")
+        await("创建实体") { controller.state.value.models.isNotEmpty() }
+        assertTrue(model().data.vertexCount > 0)
+        assertTrue(model().data.triangleCount > 0)
+    }
+
+    @Test fun assistantProtocol() {
+        val c = newController()
+        frames(2,c)
+        val bot = c.assistant
+        val provider = com.lumi.mmd.core.Provider("https://example.org/v1/chat/completions","example-model","test-only")
+        val bytes = java.io.ByteArrayOutputStream()
+        val fake = object : javax.net.ssl.HttpsURLConnection(provider.url()) {
+            override fun getOutputStream() = bytes
+            override fun getResponseCode() = 200
+            override fun getInputStream() = """{"choices":[{"message":{"content":"{\"message\":\"定位\",\"steps\":[{\"tool\":\"timeline\",\"args\":{\"action\":\"seek\",\"frame\":22}}]}"}}]}""".byteInputStream()
+            override fun disconnect() {}
+            override fun connect() = error("no network")
+            override fun usingProxy() = false
+            override fun getCipherSuite() = ""
+            override fun getLocalCertificates() = null
+            override fun getServerCertificates() = null
+        }
+        val plan = bot.online(provider,listOf(com.lumi.mmd.core.ChatLine(true,"定位到22帧")),false) { fake }
+        assertFalse(fake.instanceFollowRedirects)
+        assertEquals("Bearer test-only",fake.getRequestProperty("Authorization"))
+        assertTrue(bytes.toString("UTF-8").contains("未共享"))
+        assertFalse(bytes.toString("UTF-8").contains("test-only"))
+        assertEquals("timeline",plan.steps.single().tool)
+        assertEquals(0f,onGl { c.scene.frame },.01f)
+        assertTrue(bot.apply(plan,-1,emptyList()).contains("已完成"))
+        assertEquals(22f,onGl { c.scene.frame },.01f)
+        val reply = bot.parse("""{"message":"转到正面","steps":[{"tool":"set_camera","args":{"view":"front"}}]}""")
+        assertTrue(bot.apply(reply,-1,emptyList()).contains("已完成"))
+        assertTrue(bot.apply(reply,42,emptyList()).contains("重新生成"))
+        for (sample in com.lumi.mmd.core.Assistant.samples) bot.checked(bot.local(sample))
+        for (tool in listOf("lua_eval","remove_model","save_model","script_write","screenshot","mesh_end")) {
+            assertTrue(runCatching { bot.parse("""{"steps":[{"tool":"$tool","args":{}}]}""") }.isFailure)
+        }
+        assertTrue(runCatching { bot.parse("""{"steps":[{"tool":"render","args":{"preset":"oops"}}]}""") }.isFailure)
+        assertTrue(runCatching { com.lumi.mmd.core.Provider("http://example.org","abc","").url() }.isFailure)
+    }
+
     @Test fun tutorialOnFirstLaunch() = guarded("tutorial") {
         start()
         assertTrue(!controller.tutorial.value)
@@ -1014,6 +1094,10 @@ class AppFlowTest {
         assertTrue(init, init.startsWith("200 ") && init.contains("\"serverInfo\"") && init.contains("lumi-mmd"))
         assertEquals("202 ", http(url, """{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
         val list = http(url, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+        val assistant = controller.assistant
+        assertTrue(assistant.apply(assistant.local("切换到鸣潮"),-1,emptyList()).contains("已完成"))
+        assertTrue(mcpCall(url,"render").contains("wuwa"))
+        mcpCall(url,"render","""{"preset":"mmd"}""")
         for (t in listOf("get_scene", "set_bone_keys", "mesh_add_primitive", "mesh_op", "screenshot", "export_vmd")) assertTrue("工具清单里应当有 $t", list.contains("\"$t\""))
         // 密钥不对进不来
         assertTrue(http(url.substringBeforeLast('/') + "/wrongkey", "{}").startsWith("404"))

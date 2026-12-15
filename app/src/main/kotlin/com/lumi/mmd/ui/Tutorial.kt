@@ -1,5 +1,7 @@
 package com.lumi.mmd.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -632,9 +634,9 @@ private val steps = listOf(
         drawPath(p, Green)
         finger(cx + h * 0.02f, topY - h * 0.1f)
     },
-    Step("让 AI 来帮你做", "菜单 →「AI 操作」，打开开关，把显示的地址填到支持 MCP 的 AI 客户端里（手机和电脑连同一个 Wi-Fi）。", listOf(
-        "之后直接对 AI 说“让她挥挥手”“做一张小桌子”，它就能在这里摆姿势、打关键帧、建模。",
-        "AI 能直接写 Lua 脚本并运行：写进来、跑起来、看到报错（带行号）和输出再接着改；写好的脚本留在「脚本与特效」里。",
+    Step("让 AI 来帮你做", "菜单 →「AI 助手」，试试离线指令，或连接在线模型。确认方案后才会修改场景。", listOf(
+        "点「创建小桌子」检查建模步骤，确认后就能在场景里继续编辑。",
+        "连接外部客户端时，打开「AI 操作」里的 MCP 服务。外部 AI 能直接写 Lua 脚本并运行：写进来、跑起来、看到报错（带行号）和输出再接着改；写好的脚本留在「脚本与特效」里。",
         "也能调物理参数、在轨道上排动作和音乐、加过渡。",
         "它可以自己截图看效果，所以能一边看一边改。",
         "只在你信任的网络里打开这个开关；不用时关掉。",
@@ -701,12 +703,22 @@ private val steps = listOf(
  * 横屏时动画在左、说明在右，竖屏时动画在上、说明在下。
  */
 @Composable
-fun Tutorial(onDone: () -> Unit) {
+fun Tutorial(onDone: () -> Unit, practice: () -> Unit, canPractice: Boolean) {
     var page by remember { mutableIntStateOf(0) }
     var toc by remember { mutableStateOf(false) }
     val step = steps[page]
-    val transition = rememberInfiniteTransition(label = "tutorial")
-    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    var replay by remember(page) { mutableIntStateOf(0) }
+    var paused by remember(page,replay) { mutableStateOf(false) }
+    var frozen by remember(page,replay) { mutableStateOf(0f) }
+    val phase = key(page,replay,paused,toc) {
+        if (paused || toc) null else rememberInfiniteTransition(label = "tutorial")
+            .animateFloat(frozen,frozen+1f,infiniteRepeatable(tween(6400,easing=LinearEasing)),label="phase")
+    }
+    fun turn(delta: Int) {
+        page = (page+delta).coerceIn(0,steps.lastIndex)
+        toc = false
+    }
+    androidx.activity.compose.BackHandler(toc) { toc = false }
     val measurer = rememberTextMeasurer()
     InkTheme(ink) {
         BoxWithConstraints(
@@ -715,7 +727,28 @@ fun Tutorial(onDone: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             val wide = maxWidth > maxHeight
-            val stage: @Composable (Modifier) -> Unit = { m -> Canvas(m.background(Stage)) { val pen = Pen(this, measurer); step.draw(pen, t) } }
+            val stage: @Composable (Modifier) -> Unit = { m ->
+                Box(m.background(Stage).pointerInput(page) {
+                    var travel = 0f
+                    detectHorizontalDragGestures(onDragStart = { travel = 0f }, onDragEnd = {
+                        if (abs(travel) > 48.dp.toPx()) turn(if (travel < 0) 1 else -1)
+                    }) { change,dx -> change.consume(); travel += dx }
+                }) {
+                    Canvas(Modifier.fillMaxSize().padding(bottom=32.dp)) {
+                        step.draw(Pen(this,measurer),(phase?.value ?: frozen) % 1f)
+                    }
+                    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(if(paused) "继续演示" else "暂停演示",Modifier.clickable {
+                            frozen = (phase?.value ?: frozen) % 1f
+                            paused = !paused
+                        }.padding(9.dp),fontSize=12.sp,color=Chalk)
+                        Text("重播",Modifier.clickable { replay++ }.padding(9.dp),fontSize=12.sp,color=Chalk)
+                        Spacer(Modifier.weight(1f))
+                        if (canPractice) Text("跟着操作", Modifier.clip(CircleShape).background(ink.accent)
+                            .clickable(onClick=practice).padding(horizontal=12.dp,vertical=7.dp),fontSize=12.sp,color=ink.onAccent)
+                    }
+                }
+            }
             val words: @Composable (Modifier) -> Unit = { m ->
                 Column(m.padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
                     // 页码：点一下打开目录
@@ -773,7 +806,7 @@ fun Tutorial(onDone: () -> Unit) {
                     }
                 }
             }
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(24.dp)
             if (wide) {
                 Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp).widthIn(max = 780.dp).heightIn(max = 350.dp).fillMaxHeight().clip(shape).background(ink.paper)) {
                     stage(Modifier.fillMaxHeight().weight(0.9f))

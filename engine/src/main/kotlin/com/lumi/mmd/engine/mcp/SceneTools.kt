@@ -1,6 +1,7 @@
 package com.lumi.mmd.engine.mcp
 
 import com.lumi.mmd.engine.format.ModelLoader
+import com.lumi.mmd.engine.render.RenderPreset
 import com.lumi.mmd.engine.format.VmdWriter
 import com.lumi.mmd.engine.math.Quat
 import com.lumi.mmd.engine.model.ModelData
@@ -240,6 +241,7 @@ Face winding: front faces are CLOCKWISE when seen from outside (MMD / DirectX st
         val s = host.runtime.settings
         fun c(v: FloatArray) = v.map { round(it) }
         return linkedMapOf(
+            "material_preset" to s.preset.id,
             "cel" to s.celBands, "cel_soft" to round(s.celSoftness), "cel_shift" to round(s.celShift), "cel_specular" to round(s.celSpecular), "shade" to c(s.shadeColor),
             "edges" to s.edges, "edge_width" to round(s.edgeWidth), "edge_color" to c(s.edgeColor), "edge_all" to s.edgeAll,
             "shadows" to s.shadows, "shadow_strength" to round(s.shadowStrength),
@@ -363,7 +365,7 @@ Face winding: front faces are CLOCKWISE when seen from outside (MMD / DirectX st
             "(2 light bands, cool shadow tint, outlines on every model, including glTF / OBJ ones); preset=\"default\" returns to the normal look. Fields given together with a preset are applied after it. " +
             "For per-material control (m:material(name).shading / .cel / :color / :tint) or animated changes use a Lua script: see `render` in script_api.",
             linkedMapOf(
-                "preset" to pEnum("toon = cel-shaded look; default = normal look.", "toon", "default"),
+                "preset" to pEnum("ag 深空之眼, wuwa 鸣潮, zzz 绝区零, hsr 星穹铁道, mmd original materials, toon cel shading, default resets style.", "toon", "default", "ag", "wuwa", "zzz", "hsr", "mmd"),
                 "cel" to pInt("Cel shading: number of light bands. 0 = off (models use their own toon ramp / normal lighting), 1 = two flat tones (lit / shadow), 2 = three tones, up to 8."),
                 "cel_soft" to pNum("Softness of the border between tones, 0 (hard) .. 1 (smooth). Default 0.04."),
                 "cel_shift" to pNum("Moves the light / shadow border: -1 (more shadow) .. 1 (more light). Default 0."),
@@ -388,7 +390,7 @@ Face winding: front faces are CLOCKWISE when seen from outside (MMD / DirectX st
                     "toon" -> s.applyToon()
                     "default" -> { s.resetStyle(); s.edges = true; s.edgeWidth = 1f; s.saturation = 1f; s.rim = 0f }
                     null -> {}
-                    else -> fail("preset must be toon or default")
+                    else -> s.selectPreset(RenderPreset.values().firstOrNull { it.id == a.s("preset") } ?: fail("Unknown render preset"))
                 }
                 if (a["cel"] is Number) s.celBands = a.i("cel", 0).coerceIn(0, 8)
                 if (a["cel_soft"] is Number) s.celSoftness = a.f("cel_soft", 0f).coerceIn(0f, 1f)
