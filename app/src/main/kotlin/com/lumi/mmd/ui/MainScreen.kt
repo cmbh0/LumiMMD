@@ -212,7 +212,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     BackHandler(enabled = !home || route != null || tutorial) {
         when {
             tutorial -> controller.showTutorial(false)
-            route != null -> route = if (route.isNullOrEmpty()) null else parentRoute(route!!)
+            route != null -> route = if (route.isNullOrEmpty() || (home && !route.orEmpty().contains("/"))) null else parentRoute(route!!)
             hideUi -> hideUi = false
             bench -> controller.setMode(Modes.VIEW)
             control.on -> controller.play.setControl(false)
@@ -247,13 +247,13 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     val pickDir: () -> Unit = { try { pickFolder.launch(null) } catch (e: Exception) { controller.toast("无法打开系统的文件夹选择器") } }
 
     var studio by rememberSaveable { mutableStateOf(false) }
-    SceneLayers(glView, visible = (!home || studio) && route != "market" && !hideUi) {
+    SceneLayers(glView, visible = (!home || studio) && route != "market" && route != "downloads" && !hideUi) {
         BoxSelectOverlay(controller)
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Keep background controls out of hit testing and accessibility while browsing.
-            if (route == "market") {
-                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller, onImport = { home = false }, onIdentity = { marketName = it }) { route = null } }
+            if (route == "market" || route == "downloads") {
+                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller, route.orEmpty(), onImport = { home = false }, onIdentity = { marketName = it }) { route = null } }
                 return@BoxWithConstraints
             }
             val wide = maxWidth > maxHeight
@@ -264,7 +264,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
                 home -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
                     homeState.SaveableStateProvider("home") {
                         StudioHome(controller, state, marketName, studio, { studio = it }, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
-                            if (it != "market" && it != "settings") home = false
+                            if (it !in setOf("market","settings","downloads","library","mcp","export")) home = false
                             route = it
                         }
                     }
@@ -312,8 +312,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
             if (r != null) {
                 MenuCard(
                     controller, state, play, prefs, mcp, route = r, wide = wide, onRoute = {
-                        if (home && it != null && it != "settings") home = false
-                        route = it
+                        route = if (home && it == "") null else it
                     },
                     onPick = pick, onPickFolder = pickDir,
                 )

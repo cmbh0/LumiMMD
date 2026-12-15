@@ -13,6 +13,11 @@ import javax.net.ssl.HttpsURLConnection
 import java.net.URL
 
 internal class MarketFixture : MarketApi {
+    override fun author(uid: String, session: MarketSession?) = Author(uid,"作者 "+uid,"","个人简介")
+    override fun shelf(uid: String, section: Shelf, page: Int, keyword: String, session: MarketSession?) =
+        if (section == Shelf.FOLLOWING) ShelfPage(listOf(author("artist",session)),emptyList(),1)
+        else ShelfPage(emptyList(),catalog(Department.MODEL,"",1,1,true,session).works,1)
+    override fun follow(uid: String, enable: Boolean, session: MarketSession) = Unit
     val pointRequests = java.util.concurrent.CopyOnWriteArrayList<Int>()
     override fun verify(session: MarketSession): MarketAccount = when (session.uid) {
         "expired" -> throw MarketError("登录失效", true)
@@ -35,6 +40,17 @@ internal class MarketFixture : MarketApi {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MarketApiTest {
+    @Test fun distinguishFollowingFansAndActivity() {
+        val people = JSONObject("""{"data":[{"to_user_uid":"artist","to_user_nick_name":"作者",
+            "from_user_uid":"reader","from_user_nick_name":"读者"}],"total":24}""")
+        assertEquals("artist",PlayBox.parseShelf(Shelf.FOLLOWING,people).people.single().uid)
+        assertEquals("reader",PlayBox.parseShelf(Shelf.FANS,people).people.single().uid)
+        assertEquals(2,PlayBox.parseShelf(Shelf.FANS,people).last)
+        val updates = JSONObject("""{"data":[{"work_uuid":"w","name":"舞台","work_type_id":1},
+            {"work_uuid":"m","name":"动作","work_type_id":2}]}""")
+        assertEquals("舞台",PlayBox.parseShelf(Shelf.FEED,updates).works.single().title)
+    }
+
     @Test fun encryptedSessionIsBoundToItsKey() {
         val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
         val session = MarketSession.parse("user_uuid_cookie=demo; access_token_cookie=privatevalue")!!

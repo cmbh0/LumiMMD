@@ -37,7 +37,7 @@ import kotlinx.coroutines.*
 internal val LocalMarketVault = staticCompositionLocalOf<MarketVault?> { null }
 internal val LocalMarket = staticCompositionLocalOf<MarketApi> { PlayBox }
 
-private suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): T? = try {
+internal suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): T? = try {
     withContext(Dispatchers.IO) { block() }
 } catch (e: CancellationException) {
     throw e
@@ -47,7 +47,7 @@ private suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): 
 }
 
 @Composable
-internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentity: (String?) -> Unit, close: () -> Unit) {
+internal fun Market(controller: SceneController, initial: String, onImport: () -> Unit, onIdentity: (String?) -> Unit, close: () -> Unit) {
     val api = LocalMarket.current
     val context = LocalContext.current
     val vault = LocalMarketVault.current ?: remember { MarketVault(context) }
@@ -67,7 +67,11 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
     var mmd by remember { mutableStateOf(true) }
     var page by remember(group, keyword, sort, mmd) { mutableIntStateOf(1) }
     var refresh by remember { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf<Work?>(null) }
+    val queue = remember { TransferQueue.get(context) }
+    val stack = remember { mutableStateListOf<Any>().apply { if(initial=="downloads") add(Downloads) } }
+    val screen = stack.lastOrNull()
+    val selected = screen as? Work
+    fun push(item: Any) { stack.add(item) }
     val grid = rememberLazyGridState()
     var result by remember(group, keyword, sort, mmd, page) { mutableStateOf<Catalog?>(null) }
     var error by remember { mutableStateOf("") }
@@ -77,6 +81,8 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
         restoring = false
     }
     fun disconnect() {
+        stack.clear()
+        queue.logout()
         onIdentity(null)
         savedSession = null
         vault.clear()
@@ -121,7 +127,8 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
         when {
             login -> login = false
             pending != null -> pending = null
-            selected != null -> selected = null
+            initial == "downloads" && stack.size == 1 -> close()
+            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
             else -> close()
         }
     }
@@ -145,14 +152,15 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
         .imePadding().padding(horizontal = 14.dp)) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             val checking = pending != null
-            BareIcon(if (selected == null && !login && !checking) LumiIcons.Close else LumiIcons.ChevronLeft,
-                when { login -> "取消登录"; checking -> "取消验证"; selected != null -> "返回市场"; else -> "关闭市场" }) { back() }
+            BareIcon(if (screen == null && !login && !checking) LumiIcons.Close else LumiIcons.ChevronLeft,
+                when { login -> "取消登录"; checking -> "取消验证"; screen != null -> "返回市场"; else -> "关闭市场" }) { back() }
             Column(Modifier.weight(1f)) {
-                Text(if (login) "登录模之屋" else "模之屋", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(when { login -> "登录模之屋"; screen is Profile -> if (screen.uid==session?.uid) "我的模之屋" else "作者主页"; screen is Work -> "作品详情"; else -> "模之屋" }, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text("国内版  ·  " + (account?.nickname ?: "简体中文"), color = ink.muted, fontSize = 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (session != null) {
+            if(!login && !checking && screen != Downloads) BareIcon(LumiIcons.Archive,"下载中心") { push(Downloads) }
+            if (session != null && screen == null) {
                 PillButton(if (saving) "保存中…" else "保存凭证", color = ink.accent, enabled = !saving) {
                     val current = account ?: return@PillButton
                     saving = true
@@ -165,7 +173,7 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
                 TextButton(onClick = { disconnect() }, enabled = !saving) {
                     Text("退出登录", color = ink.muted, fontSize = 13.sp)
                 }
-            } else if (!login && !checking && !restoring) {
+            } else if (session == null && !login && !checking && !restoring) {
                 SolidButton("登录", icon = LumiIcons.Person) { startLogin() }
             }
         }
@@ -187,14 +195,26 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
                     Text("先逛市场", Modifier.clickable { pending = null }.padding(16.dp), color = ink.accent)
                 }
             }
+            screen == Downloads -> DownloadPage(queue,session,controller,::push) { onImport(); close() }
+            screen is Profile -> key(screen.uid,session) {
+                AuthorPage(api,screen,session,{ stack[stack.lastIndex]=it },::push,::startLogin,::expired)
+            }
             work != null -> key(work.id, session) {
-                Detail(api, work, group, session, { startLogin() }, { expired() }) {
-                    controller.importMarket(it, group.slot)
-                    onImport()
-                    close()
+                Detail(api, work, group, session, ::startLogin, ::expired, { push(Profile(it)) }) { file,slot ->
+                    if(session!=null) {
+                        queue.add(work,file,slot,session)
+                        controller.toast("已加入下载任务")
+                        push(Downloads)
+                    }
                 }
             }
             else -> {
+                if(session!=null) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom=8.dp),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    for ((label,tab) in listOf("我的关注" to Shelf.FOLLOWING,"关注动态" to Shelf.FEED,"我的收藏" to Shelf.SAVED,"下载记录" to Shelf.HISTORY,"个人主页" to Shelf.WORKS,"我的粉丝" to Shelf.FANS)) {
+                        PillButton(label,color=ink.accent) { push(Profile(session.uid,tab)) }
+                    }
+                }
                 FilterInput(keyword, "搜索" + group.title) { keyword = it }
                 val rail = rememberLayerBackdrop()
                 Box(Modifier.padding(vertical = 9.dp).fillMaxWidth()) {
@@ -228,11 +248,11 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
                                 contentPadding = PaddingValues(top = 12.dp, bottom = 68.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(catalog.works.distinctBy { it.id }, key = { it.id }) { item ->
-                                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { selected = item }) {
+                                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { push(item) }) {
                                         Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(1.12f), true)
                                         Text(item.title, Modifier.padding(top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                        Text(item.author, fontSize = 12.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.author, Modifier.clickable(enabled=item.authorId.isNotBlank()) { push(Profile(item.authorId)) }, fontSize = 12.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -253,7 +273,7 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
 
 @Composable
 private fun Detail(api: MarketApi, item: Work, group: Department, session: MarketSession?,
-                   login: () -> Unit, expired: () -> Unit, import: (Distribution) -> Unit) {
+                   login: () -> Unit, expired: () -> Unit, author: (String) -> Unit, import: (Distribution, Int) -> Unit) {
     var info by remember { mutableStateOf<WorkInfo?>(null) }
     var error by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -318,7 +338,7 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
             if (result != null) {
                 blocked = false
                 missing = emptyList()
-                if (result.size == 1) { import(result.single()); return@launch }
+                if (result.size == 1) { import(result.single(),data.destination ?: group.slot); return@launch }
                 files = result
             }
             busy = false
@@ -348,22 +368,23 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
             items(data.pictures) { Cover(it, Modifier.fillParentMaxWidth(if (data.pictures.size > 1) .9f else 1f).height(268.dp), false) }
         }
         Text(data.work.title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("${data.work.author}   ·   ${data.work.downloads} 次下载   ${data.work.date.take(10)}", color = ink.muted, fontSize = 13.sp)
+        if(data.authorId.isNotBlank()) Text(data.work.author+"   ›",Modifier.clickable { author(data.authorId) }.padding(vertical=5.dp),color=ink.accent,fontWeight=FontWeight.SemiBold)
+        Text("${data.work.downloads} 次下载   ${data.work.date.take(10)}", color = ink.muted, fontSize = 13.sp)
         if (data.permissions.isNotEmpty()) Text(data.permissions, color = ink.accent, fontSize = 13.sp)
         if (data.requirements.isNotEmpty() && data.unavailable.isEmpty()) Text("配布条件  " + data.requirements, fontSize = 14.sp)
         when {
             data.unavailable.isNotEmpty() -> Text(data.unavailable, color = ink.muted)
             session == null -> SolidButton("登录后下载", onClick = login)
             files.isNotEmpty() -> {
-                Text("选择文件导入" + group.title, fontWeight = FontWeight.Medium)
+                Text("选择下载文件 · " + group.title, fontWeight = FontWeight.Medium)
                 files.forEach { file ->
-                    Text(file.name, Modifier.fillMaxWidth().glass(16).clickable { import(file) }.padding(15.dp), color = ink.accent)
+                    Text(file.name, Modifier.fillMaxWidth().glass(16).clickable { import(file,data.destination ?: group.slot) }.padding(15.dp), color = ink.accent)
                 }
             }
             else -> {
                 if (data.locked) FilterInput(password, "配布密码", secret = true) { password = it }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (data.downloadable) SolidButton(if (blocked) "重新下载" else "下载并导入", onClick = ::download)
+                else if (data.downloadable) SolidButton(if (blocked) "重新下载" else "加入下载", onClick = ::download)
                 else {
                     Text("当前账号暂时无法下载此作品", color = ink.muted)
                     PillButton("重新检查") { retry++ }
@@ -394,6 +415,15 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
                 } else if (error.isNotEmpty()) Text(error, color = ink.danger)
             }
         }
+        if (session != null && !blocked && data.downloadable) {
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                for (action in listOf(Support.LIKE,Support.COLLECT)) {
+                    if (action in data.completed) Text("已"+action.label,color=ink.muted)
+                    else PillButton(action.label,enabled=!busy,color=ink.accent) { act(action) }
+                }
+            }
+            if (error.isNotEmpty() && files.isNotEmpty()) Text(error,color=ink.danger)
+        }
         Text("下载即表示同意作者的使用条款。支持 ZIP 和单模型文件。", color = ink.muted, fontSize = 13.sp)
         Hairline()
         if (data.description.isNotBlank()) Text(data.description, fontSize = 14.sp, lineHeight = 22.sp)
@@ -417,7 +447,7 @@ internal fun FilterInput(value: String, hint: String, secret: Boolean = false, c
 }
 
 @Composable
-private fun Retry(message: String, label: String = "重试", retry: () -> Unit) {
+internal fun Retry(message: String, label: String = "重试", retry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(message, color = ink.muted, modifier = Modifier.padding(12.dp))
         SolidButton(label, onClick = retry)
@@ -425,7 +455,7 @@ private fun Retry(message: String, label: String = "重试", retry: () -> Unit) 
 }
 
 @Composable
-private fun Loading() {
+internal fun Loading() {
     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
     }

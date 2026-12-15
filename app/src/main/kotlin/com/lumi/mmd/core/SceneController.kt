@@ -1401,15 +1401,11 @@ class SceneController(private val context: Context) : McpHost {
         }
     }
 
-    internal fun importMarket(file: Distribution, slot: Int) {
-        setLoading("正在下载模之屋资源…")
+    internal fun importMarket(file: File, name: String, slot: Int) {
+        setLoading("正在导入模之屋资源…")
         io.execute {
             val items = try {
-                val temp = File.createTempFile("market-", ".part", context.cacheDir)
-                try {
-                    MarketDownload.fetch(file.link, temp) { setLoading("已下载 $it MB") }
-                    library.marketModels(temp, file.name) { setLoading(it) }
-                } finally { temp.delete() }
+                library.marketModels(file, name) { setLoading(it) }
             } catch (e: Exception) {
                 toast("下载或解压失败，请检查登录和配布条件，或从手机导入 ZIP / PMX")
                 emptyList()

@@ -186,6 +186,7 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
                             }
                             ShelfLabel("程序设置")
                             Group(listOf(
+                                Tool("下载中心", LumiIcons.Archive) { open("downloads") },
                                 Tool("系统信息", LumiIcons.Info) { dialog = "系统信息" },
                                 Tool("辅助设置", LumiIcons.Settings) { open("settings") },
                                 Tool("作品导出", LumiIcons.Export) { open("export") },
@@ -204,8 +205,12 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
             tab = it
         }
     }
-    if (dialog.isNotEmpty()) LumiDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
-        text = {
+    if (dialog.isNotEmpty()) {
+        BackHandler { dialog = "" }
+        Column(Modifier.fillMaxSize().blockTouches().background(backdrop).windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+            BareIcon(LumiIcons.ChevronLeft,"返回我的") { dialog = "" }
+            Text(dialog,fontSize=30.sp,fontWeight=FontWeight.Bold)
             when (dialog) {
                 "外观" -> Column {
                     SwitchRow("深色界面", prefs.darkUi) { controller.updatePrefs(prefs.copy(darkUi = it)) }
@@ -222,7 +227,8 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
                     TextButton({ controller.showTutorial(true); dialog = "" }) { Text("查看教程") }
                 }
             }
-        }, confirmButton = { TextButton({ dialog = "" }) { Text("完成") } })
+        }
+    }
     if (search) ToolSearch(controller, tools + library + listOf(
         Tool("模之屋市场", LumiIcons.Globe) { open("market") },
         Tool("设置", LumiIcons.Settings) { open("settings") }
@@ -338,7 +344,7 @@ private fun Group(rows: List<Tool>, favorites: Set<String>? = null, toggle: (Str
 private fun News() {
     val articles = listOf(
         Triple("登录与凭证", "手动保存模之屋登录态", "在官网完成登录后，点「保存登录凭证」。如果已自动回到市场，可以点昵称旁的「保存凭证」。退出登录会清除本机记录。"),
-        Triple("模型市场", "下载与配布条件", "单文件可以直接下载并导入。若作者要求关注、点赞、收藏或投币，详情页会显示操作按钮。投币前请核对金额。"),
+        Triple("模型市场", "下载与配布条件", "在下载中心暂停、续传或导入文件。若作者要求关注、点赞、收藏或投币，详情页会显示操作按钮。投币前请核对金额。"),
         Triple("工作台", "新的创作入口", "从「本地版本」打开编辑器。点「创作」查看全部工具，点星标即可加入常用。原场景侧栏保留在「场景工作台」中。")
     )
     var expanded by rememberSaveable { mutableIntStateOf(0) }
@@ -399,5 +405,5 @@ private fun LibraryHome(controller: SceneController, library: Tool, add: Tool, o
         }
     ))
     ShelfLabel("其他")
-    Group(listOf(Tool("模型市场", LumiIcons.Globe) { open("market") }))
+    Group(listOf(Tool("下载中心", LumiIcons.Archive) { open("downloads") }, Tool("模型市场", LumiIcons.Globe) { open("market") }))
 }

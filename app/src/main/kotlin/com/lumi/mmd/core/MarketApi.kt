@@ -16,14 +16,14 @@ internal enum class Department(val title: String, val id: Int, val slot: Int) {
 
 internal data class Work(
     val id: String, val title: String, val author: String, val cover: String,
-    val downloads: Int, val date: String
+    val downloads: Int, val date: String, val authorId: String = ""
 )
 internal data class Catalog(val works: List<Work>, val lastPage: Int, val total: Int)
 internal data class WorkInfo(
     val work: Work, val description: String, val pictures: List<String>, val permissions: String,
     val requirements: String, val downloadable: Boolean, val locked: Boolean,
     val authorId: String = "", val required: Set<Support> = emptySet(), val completed: Set<Support> = emptySet(),
-    val unavailable: String = ""
+    val unavailable: String = "", val destination: Int? = null
 )
 internal class Distribution(val link: String, val name: String)
 internal enum class Support(val label: String, val rule: String, val status: String) {
@@ -44,7 +44,18 @@ internal class MarketError(val notice: String, val expired: Boolean = false,
 
 internal class MarketAccount(val session: MarketSession, val nickname: String)
 
+internal data class Author(val uid: String, val name: String, val photo: String, val bio: String,
+    val follows: Int = 0, val fans: Int = 0, val works: Int = 0, val followed: Boolean = false)
+internal enum class Shelf(val label: String, val api: String, val prefix: String = "") {
+    WORKS("作品","Works"), FOLLOWING("关注","Followed","to_user_"), FANS("粉丝","Fans","from_user_"), SAVED("收藏","CollectionList"),
+    FEED("关注动态","user/getSocialUpdateList"), HISTORY("下载记录","work/getMyWorkDownloadLog")
+}
+internal data class ShelfPage(val people: List<Author>, val works: List<Work>, val last: Int)
+
 internal interface MarketApi {
+    fun author(uid: String, session: MarketSession?): Author
+    fun shelf(uid: String, section: Shelf, page: Int, keyword: String, session: MarketSession?): ShelfPage
+    fun follow(uid: String, enable: Boolean, session: MarketSession)
     fun verify(session: MarketSession): MarketAccount
     fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?): Catalog
     fun detail(id: String, session: MarketSession?): WorkInfo
@@ -196,7 +207,7 @@ internal object PlayBox : MarketApi {
     }
 
     private fun work(o: JSONObject) = Work(o.getString("work_uuid"), o.getString("work_name"),
-        o.optString("nick_name"), o.optString("cover"), o.optInt("downloaded_count"), o.optString("audited_at"))
+        o.optString("nick_name"), o.optString("cover"), o.optInt("downloaded_count"), o.optString("audited_at"),o.optString("user_uid"))
 
     internal fun parseCatalog(data: JSONObject): Catalog {
         val rows = data.getJSONArray("data")
@@ -237,7 +248,51 @@ internal object PlayBox : MarketApi {
                 3 -> "作者未提供下载"
                 4 -> "限时配布已结束"
                 else -> ""
-            })
+            }, Department.values().find { it.id == data.optInt("work_category_id") }?.slot)
+    }
+
+    override fun author(uid: String, session: MarketSession?): Author {
+        val response = post("user/getTargetUserMainPageInfo",identity(session).put("target_user_uid",uid),session).getJSONObject("data")
+        val info = response.getJSONObject("target_user_info")
+        val follows = response.optJSONObject("user_info")?.optJSONObject("follow_ship")?.optInt("status") ?: 0
+        return Author(uid,info.getString("nick_name"),info.optString("headimg"),info.optString("introduction"),
+            info.optInt("followed_count"),info.optInt("be_followed_count"),info.optInt("work_model_count"),follows > 0)
+    }
+
+    override fun shelf(uid: String, section: Shelf, page: Int, keyword: String, session: MarketSession?): ShelfPage {
+        val body = identity(session).put("target_user_uid",uid).put("current_page",page).put("per_page",16)
+            .put("keyword",keyword).put("work_type_id",1)
+        if (section == Shelf.FEED || section == Shelf.HISTORY) {
+            require(session != null && session.uid == uid)
+            val params = JSONObject().put("current_page",page).put("per_page",16)
+            if (section == Shelf.HISTORY) params.put("keyword",keyword)
+            return parseShelf(section,post(section.api,params,session).getJSONObject("data"))
+        }
+        return parseShelf(section,post("user/getTargetUser"+section.api,body,session).getJSONObject("data"))
+    }
+
+    internal fun parseShelf(section: Shelf, data: JSONObject): ShelfPage {
+        val people = mutableListOf<Author>()
+        val works = mutableListOf<Work>()
+        val rows = data.getJSONArray("data")
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val prefix = section.prefix
+            if (prefix.isNotEmpty()) {
+                val uid = row.optString(prefix+"uid")
+                if (uid.isNotBlank()) people.add(Author(uid,row.optString(prefix+"nick_name"),
+                    row.optString(prefix+"headimg"),row.optString(prefix+"introduction")))
+            } else if (!row.isNull("work_uuid") && row.optInt("work_type_id",1) == 1) {
+                if (row.isNull("work_name") && !row.isNull("name")) row.put("work_name",row.getString("name"))
+                if (!row.isNull("work_name")) works.add(work(row))
+            }
+        }
+        return ShelfPage(people,works,data.optInt("last_page",(data.optInt("total")+15)/16).coerceAtLeast(1))
+    }
+
+    override fun follow(uid: String, enable: Boolean, session: MarketSession) {
+        require(uid.isNotBlank() && uid != session.uid)
+        post(if (enable) "user/followUser" else "user/cancelFollowUser",JSONObject().put("target_user_uid",uid),session)
     }
 
     private fun workBody(item: WorkInfo) = JSONObject().put("work_uuid", item.work.id).put("work_type_id", 1)

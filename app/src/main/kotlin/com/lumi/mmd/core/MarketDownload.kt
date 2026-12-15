@@ -1,6 +1,7 @@
 package com.lumi.mmd.core
 
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -13,38 +14,69 @@ internal object MarketDownload {
     fun allowed(url: URL) = url.protocol == "https" && url.userInfo == null &&
         url.port in listOf(-1, 443) && official(url.host)
 
-    fun fetch(link: String, target: File, progress: (Long) -> Unit) {
+    fun rangeTotal(header: String?, offset: Long): Long {
+        val parts = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matchEntire(header.orEmpty())
+            ?.groupValues ?: error("服务器未确认续传范围")
+        val total = parts[3].toLong()
+        require(parts[1].toLong() == offset && parts[2].toLong() == total - 1 && total > offset)
+        return total
+    }
+
+    fun fetch(link: String, target: File, validator: String, active: () -> Boolean,
+              headers: (Long, String) -> Unit, progress: (Long) -> Unit,
+              connect: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }) {
         var url = URL(link)
-        repeat(6) {
+        var offset = if (validator.isBlank()) 0L else target.length()
+        repeat(7) {
             require(allowed(url))
-            val conn = url.openConnection() as HttpsURLConnection
+            if (!active()) return
+            val conn = connect(url)
             try {
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = 15000
-                conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "LumiMMD/" + com.lumi.mmd.BuildConfig.VERSION_NAME)
+                conn.readTimeout = 25000
                 conn.setRequestProperty("Referer", HOME)
-                when (conn.responseCode) {
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0) {
+                    conn.setRequestProperty("Range", "bytes=$offset-")
+                    conn.setRequestProperty("If-Range", validator)
+                }
+                when (val code = conn.responseCode) {
                     301, 302, 303, 307, 308 -> url = URL(url, requireNotNull(conn.getHeaderField("Location")))
-                    200 -> {
-                        require(conn.contentLengthLong <= LIMIT && conn.contentType?.startsWith("text/") != true)
+                    416 -> { require(offset > 0); offset = 0 }
+                    401, 403, 404 -> throw MarketError("链接失效，请回作品重新获取")
+                    200, 206 -> {
+                        val resume = code == 206
+                        val tag = conn.getHeaderField("ETag")?.takeIf { !it.startsWith("W/") }
+                            ?: conn.getHeaderField("Last-Modified").orEmpty()
+                        if (resume && offset > 0 && tag.isNotEmpty() && tag != validator) {
+                            offset = 0
+                            return@repeat
+                        }
+                        val length = if (resume) rangeTotal(conn.getHeaderField("Content-Range"), offset)
+                            else conn.contentLengthLong
+                        if (length > LIMIT) throw MarketError("超过 1 GiB 限制")
+                        require(conn.contentType?.startsWith("text/") != true && conn.contentEncoding in listOf(null,"identity"))
+                        if (!active()) return
+                        var count = if (resume) offset else 0L
                         conn.inputStream.use { input ->
-                            target.outputStream().use { out ->
-                                val buffer = ByteArray(65536)
-                                var total = 0L
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    total += count
-                                    require(total <= LIMIT)
-                                    out.write(buffer, 0, count)
-                                    if (total shr 20 != (total-count) shr 20) progress(total shr 20)
+                            FileOutputStream(target, resume).use { out ->
+                                headers(length, if (resume && tag.isEmpty()) validator else tag)
+                                val bytes = ByteArray(65536)
+                                while (active()) {
+                                    val n = input.read(bytes)
+                                    if (n < 0) break
+                                    count += n
+                                    require(count <= LIMIT && (length < 0 || count <= length))
+                                    out.write(bytes, 0, n)
+                                    progress(count)
                                 }
                             }
                         }
+                        if (active()) require(count > 0 && (length < 0 || count == length))
                         return
                     }
-                    else -> error("无法下载")
+                    else -> error("下载失败")
                 }
             } finally { conn.disconnect() }
         }

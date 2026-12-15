@@ -705,9 +705,9 @@ class AppFlowTest {
         tapText("市场")
         waitForText("模型样例 1")
         tapText("模型样例 1")
-        waitForText("下载并导入")
+        waitForText("加入下载")
         rule.onNodeWithText("投币").assertDoesNotExist()
-        tapText("下载并导入")
+        tapText("加入下载")
         waitForText("关注作者")
         shot("market_conditions")
         tapText("点赞")
@@ -726,6 +726,46 @@ class AppFlowTest {
         tapText("确认投 1 枚")
         waitForText("已投币")
         assertEquals(listOf(1), market.pointRequests.toList())
+    }
+
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun marketPages() = guarded("pages") {
+        tall = true
+        start()
+        marketCookies("self")
+        tapText("市场")
+        waitForText("我的关注")
+        tapText("我的关注")
+        waitForText("作者 artist")
+        tapText("作者 artist")
+        waitForText("关注作者")
+        waitForText("模型样例 1")
+        shot("author48")
+        tapText("模型样例 1")
+        waitForText("加入下载")
+        tapIcon("返回市场")
+        waitForText("作者 artist")
+        tapIcon("返回市场")
+        waitForText("作者 self")
+        tapIcon("返回市场")
+        waitForText("我的关注")
+        val queue = com.lumi.mmd.core.TransferQueue.get(context)
+        val sample = com.lumi.mmd.core.Transfer("demo","art","星空 · 舞台场景","stage.zip",
+            com.lumi.mmd.core.Slot.STAGE,"self",72000000,150000000)
+        try {
+            queue.tasks.value = listOf(sample.copy(id="demo2",title="夏日庭院",name="garden.zip",bytes=150000000,done=true),
+                sample.copy(running=true,speed=2200000), sample.copy(id="demo3",title="窗边的钢琴",name="piano.zip"))
+            tapIcon("下载中心")
+            waitForText("全部暂停")
+            rule.onNodeWithText("继续").assertExists()
+            rule.onNodeWithText("导入场景").assertExists()
+            shot("downloads48")
+            tapText("删除全部")
+            tapText("取消")
+            assertEquals(3,queue.tasks.value.size)
+        } finally {
+            queue.tasks.value = emptyList()
+        }
     }
 
     // Home shortcuts
@@ -1507,7 +1547,7 @@ class AppFlowTest {
         // 开始输入之后：代码框占满整页（开关、输出先收起来），上面一行按钮一直在
         rule.onNode(hasContentDescription("结束输入")).assertExists()
         assertTrue(rule.onAllNodesWithText("输出").fetchSemanticsNodes().isEmpty())
-        assertTrue("写代码时卡片应当放宽", rule.onNode(hasContentDescription("菜单卡片")).fetchSemanticsNode().size.width > rule.onRoot().fetchSemanticsNode().size.width * 0.8f)
+        assertTrue("写代码时使用完整页面", rule.onNode(hasContentDescription("菜单卡片")).fetchSemanticsNode().size.width > rule.onRoot().fetchSemanticsNode().size.width * 0.8f)
         shot("45b_script_editing")
         tapText("保存并运行")
         st = controller.state.value
@@ -1524,7 +1564,7 @@ class AppFlowTest {
         awaitLog("hello")
         // 关掉脚本：它改过的东西自动复原
         tapIcon("结束输入")
-        assertTrue("结束输入后卡片回到原来的宽度", rule.onNode(hasContentDescription("菜单卡片")).fetchSemanticsNode().size.width < rule.onRoot().fetchSemanticsNode().size.width * 0.5f)
+        assertTrue("结束输入后保持完整脚本页面", rule.onNode(hasContentDescription("菜单卡片")).fetchSemanticsNode().size.width > rule.onRoot().fetchSemanticsNode().size.width * 0.8f)
         tapText("运行")
         frames(2)
         assertEquals("脚本关掉后透明度复原", 1f, onGl { m.opacity }, 1e-4f)

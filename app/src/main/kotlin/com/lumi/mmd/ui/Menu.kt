@@ -100,14 +100,15 @@ fun MenuCard(
     controller: SceneController, state: UiState, play: PlaybackUi, prefs: RenderPrefs, mcp: McpUi,
     route: String, wide: Boolean, onRoute: (String?) -> Unit, onPick: (Int, Int) -> Unit, onPickFolder: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(.18f)).pointerInput(Unit) { detectTapGestures { onRoute(null) } })
+    val full = route.substringBefore('/') in setOf("library","settings","mcp","export","script","clips","create") || route.startsWith("pick")
+    if (!full) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(.18f)).pointerInput(Unit) { detectTapGestures { onRoute(null) } })
     InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp), contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().then(if(full) Modifier.background(ink.paper).blockTouches() else Modifier).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp), contentAlignment = if (wide) Alignment.CenterStart else Alignment.BottomCenter) {
             // 正在写脚本时卡片放大：横屏占满整行（一行能多写些），竖屏占满键盘上面的地方
             var typing by remember { mutableStateOf(false) }
             Column(
-                (if (wide) (if (typing) Modifier.fillMaxWidth() else Modifier.width(344.dp)).fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight(if (typing) 1f else 0.48f))
-                    .glass(24, panel = true).blockTouches().semantics { contentDescription = "菜单卡片" },
+                (if (full) Modifier.fillMaxSize() else (if (wide) (if (typing) Modifier.fillMaxWidth() else Modifier.width(344.dp)).fillMaxHeight() else Modifier.fillMaxWidth().fillMaxHeight(if (typing) 1f else 0.48f))
+                    .glass(24, panel = true)).blockTouches().semantics { contentDescription = "菜单卡片" },
             ) {
                 // 顶栏：返回（写着回到哪里）· 标题 · 关闭
                 Box(Modifier.fillMaxWidth().height(52.dp)) {
