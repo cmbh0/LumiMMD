@@ -12,8 +12,8 @@ android {
         applicationId = "com.lumi.mmd"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "4.6.0"
+        versionCode = 15
+        versionName = "4.7.0"
     }
 
     signingConfigs {
@@ -68,7 +68,8 @@ android {
 dependencies {
     implementation(project(":engine"))
 
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2025.11.01"))
+    implementation("io.github.kyant0:backdrop:1.0.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
@@ -82,9 +83,16 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// Backdrop publishes Java 21 class files. D8 handles Android, Robolectric needs a Java 21 VM.
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    })
 }

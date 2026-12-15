@@ -2,17 +2,17 @@
 
 安卓上的 MMD 编辑器：看模型、放动作和音乐、摆姿势打关键帧、在轨道上像剪视频一样排片段、用 Lua 脚本做特效和驱动模型、
 用摇杆操控角色走跑跳、从零建模，还能让 AI 通过 MCP 直接操作。Blender 的 `.blend` 场景可以直接当舞台导入。
-渲染、动画、物理、建模、特效、MCP 服务都是自己用 Kotlin + OpenGL ES 3.0 写的，没有用 native 库；
+渲染、动画、物理、建模、特效、MCP 服务采用 Kotlin 和 OpenGL ES 3.0 实现。
 Lua 解释器用的是 [LuaJ](https://github.com/luaj/luaj) 3.0.1（纯 Java，MIT 许可）。
 
-- 当前版本 4.6.0，包名 `com.lumi.mmd`，界面语言：中文，横屏竖屏都能用
+- 当前版本 4.7.0，包名 `com.lumi.mmd`，界面语言：中文，横屏竖屏都能用
 - 最低 Android 7.0（API 24），需要 OpenGL ES 3.0
 - release 包用调试密钥签名（见「构建」）。调试密钥每台电脑各不相同：同一台电脑打出来的包可以互相覆盖安装、资源库和场景会保留；
   换了一台电脑打的包签名不同，装之前得先卸载旧的（要长期更新请换成自己固定的 keystore）
 
 ## 下载与安装
 
-最新的安装包在 [Releases](https://github.com/cmbh0/LumiMMD/releases)：`LumiMMD-4.6.0.apk`，
+最新的安装包在 [Releases](https://github.com/cmbh0/LumiMMD/releases)：`LumiMMD-4.7.0.apk`，
 下载后点开安装（系统会问一次是否允许安装未知来源的应用）。
 
 - 签名是调试密钥，和上面说的一样：和手机上已有的包签名不同时，先卸载旧的再装。
@@ -20,9 +20,19 @@ Lua 解释器用的是 [LuaJ](https://github.com/luaj/luaj) 3.0.1（纯 Java，M
 
 代码怎么组织、关键的东西怎么实现、有哪些取舍，另有一份 [ANALYSIS.md](ANALYSIS.md)。
 
-## 4.6.0 主页与模之屋国内版
+## 4.7.0 液态玻璃
 
-<img src="docs/ui/light.png" width="31%" alt="浅色主页"> <img src="docs/ui/library.png" width="31%" alt="资料库"> <img src="docs/ui/profile.png" width="31%" alt="我的">
+界面已接入 [Kyant 的 AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)，使用 Maven Central 发布的 [Backdrop 1.0.1](https://central.sonatype.com/artifact/io.github.kyant0/backdrop/1.0.1)。控件的布局与操作逻辑由 Compose 管理，背景采样、模糊、高光和折射由 Backdrop 渲染。
+
+- 主页入口卡片直接取下方插画，底部导航和市场翻页栏采样滚动内容。切换页签、滑动参数、拨动开关时，透镜跟随控件移动。
+- 编辑器和场景工作台的工具栏、面板与播放条从 OpenGL 视口取景。应用只读取自己的 3D 表面，画面变化时异步采样，最长边为 720 像素。视口和导出分辨率不变。采样有少量延迟，首页和市场不采样 3D 场景。
+- 在「我的 → 外观」查看当前系统的效果级别。Android 13 及以上使用 AGSL 实时折射，Android 12 / 12L 使用背景模糊，Android 7–11 使用纯色控件。
+
+<img src="docs/ui/light.png" width="31%" alt="浅色主页"> <img src="docs/ui/home.png" width="31%" alt="深色主页"> <img src="docs/ui/bench.png" width="31%" alt="编辑器">
+
+## 主页与模之屋国内版
+
+<img src="docs/ui/news.png" width="31%" alt="通知箱"> <img src="docs/ui/library.png" width="31%" alt="资料库"> <img src="docs/ui/profile.png" width="31%" alt="我的">
 
 ### 登录后手动保存
 
@@ -42,13 +52,13 @@ Lua 解释器用的是 [LuaJ](https://github.com/luaj/luaj) 3.0.1（纯 Java，M
 
 - 「主页」有联网和本地两张入口卡。点喇叭打开本版的更新说明，点「创作」查看工具列表，点星标把工具加入「常用」。原来的场景侧栏和播放条保留在「场景工作台」里。
 - 「资料库」可以导入文件、管理模型和动作、查看占用空间，或将资源库导出成 ZIP。备份范围是已导入资源库的文件，不含工程、账号和应用设置。
-- 「我的」可以打开模之屋账号、辅助设置、导出、更新和外观。新安装默认浅色，升级沿用已保存的偏好。卡片采用半透明渐变和高光，Android 12 起支持卡片插画局部模糊。
+- 「我的」可以打开模之屋账号、辅助设置、导出、更新和外观。新安装默认浅色，升级沿用已保存的偏好。
 
-<img src="docs/ui/home.png" width="31%" alt="深色主页"> <img src="docs/ui/news.png" width="31%" alt="通知箱"> <img src="docs/ui/conditions.png" width="31%" alt="配布条件示例">
+[配布条件示例](docs/ui/conditions.png)
 
 <img src="docs/ui/landscape.png" width="95%" alt="横屏入口">
 
-截图来自 Robolectric 界面测试。模型、配件、场景的匿名列表及详情连接国内站验证。登录恢复、配布限制和投币确认流程使用模拟账号及临时密钥测试，未进行真机账号登录、付费或受限资源下载。
+截图来自 Robolectric 的 Android 15 界面测试，3D 视口为测试背景。折射测试在条纹上切换透镜强度，验证边缘像素变化且中心像素保持不变。尚未在真机上验证 OpenGL 采样性能。模型、配件、场景的匿名列表及详情连接国内站验证。登录恢复、配布限制和投币确认流程使用模拟账号及临时密钥测试，未进行真机账号登录、付费或受限资源下载。
 
 ## 4.4 改了什么
 
@@ -417,7 +427,7 @@ release/   打好的 APK 和发布版的混淆表（看崩溃记录用），不�
 
 ## 构建
 
-需要 JDK 17+ 和 Android SDK（platform 35、build-tools 35），在 `local.properties` 里写好 `sdk.dir`。
+建议使用 JDK 21（应用界面测试的 Java 工具链需要 21）和 Android SDK（platform 35、build-tools 35），在 `local.properties` 里写好 `sdk.dir`。
 
 ```bash
 ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/app-release.apk（R8 压缩，调试密钥签名）
@@ -433,7 +443,7 @@ release 包目前用调试密钥签名，方便直接安装；要上架请在 `a
 ./gradlew :engine:testDebugUnitTest :app:testDebugUnitTest
 ```
 
-- `engine` 的测试（58 个）：数学和基础件；关键帧的登记 / 删除 / 复制粘贴 / 补间；VMD 写出再读回；多边形建模的各种操作；PMX 写出再读回；
+- `engine` 的测试（93 个）：数学和基础件；关键帧的登记 / 删除 / 复制粘贴 / 补间；VMD 写出再读回；多边形建模的各种操作；PMX 写出再读回；
   4.0 新增 16 个：模拟一台"报位置很糙"的手机检查音乐同步不跳帧；片段的移动 / 裁剪 / 分割 / 复制；Lua 沙箱和死循环；
   脚本驱动模型和特效、停掉后复原、存盘时不把脚本的改动存进去；全部示例在真实模型上跑一遍；操控模式的走跑跳蹲趴、退出后镜头回到原来的视角；
   镜头动作播放中被脚本或操控模式接管镜头、放手后交还；物理参数确实改变模拟结果。
@@ -464,7 +474,7 @@ release 包目前用调试密钥签名，方便直接安装；要上架请在 `a
 - `app` 的 `ImportFlowTest`（8 个）：「添加文件」这条路——只选一个 `.pmx` / `.obj` 时把贴图从原文件夹带进来；读不了那个文件夹时提示、拿到权限后补齐；
   用户改用「选择模型所在的文件夹」时在授权的文件夹里把贴图找齐（测试里用一个假的文件提供方代替系统的「文件」应用）；
   身体动作 / 表情 / 镜头各自落到对应的槽里；一个包里有多个模型时询问；各种文件选择器给的 Uri 能不能推出真实路径。
-- `app` 的 `AppFlowTest`（19 个）：用 Robolectric 在 JVM 上把整个应用走一遍：横屏走完整的流程，竖屏再把主要界面走一遍
+- `app` 的 `AppFlowTest`（24 个）：用 Robolectric 在 JVM 上把整个应用走一遍：横屏走完整的流程，竖屏再把主要界面走一遍
   （新手教程 → 菜单卡片一层层点进去 → 加载 → 进入编辑摆骨骼打关键帧 → 表情、镜头关键帧 → 复制粘贴、撤销 → 建模 → 改导入的模型 →
   「贴图没有一起导入」对话框 → MCP 开关和真实的 HTTP 调用 → 存盘恢复；
   4.0 新增：收起的播放条 → 轨道上分割 / 复制 / 删除 / 撤销 / 拖动 / 裁剪 → 加示例脚本、改代码、语法错误和运行错误、控制台 →
@@ -551,6 +561,6 @@ java -cp "desktop/build/install/desktop/lib/*" com.lumi.mmd.desktop.McpMainKt mc
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。除了 LuaJ（MIT）之外，渲染、动画、物理、格式读写、MCP 服务都是本仓库自己的代码，没有 native 库。
+项目代码使用 MIT，见 [LICENSE](LICENSE)。LuaJ 使用 MIT，Backdrop 使用 [Apache 2.0](app/src/main/assets/licenses/Backdrop.txt)。AndroidX 依赖包含图形路径处理库。
 
 欢迎提 issue 和 PR。改代码之前请先看一眼 [ANALYSIS.md](ANALYSIS.md) 里的分层和「如果要继续做」，避免改到正在计划重写的部分。

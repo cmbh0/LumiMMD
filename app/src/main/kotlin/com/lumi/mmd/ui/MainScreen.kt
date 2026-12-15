@@ -14,7 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -65,7 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -88,7 +86,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.lumi.mmd.core.McpUi
 import com.lumi.mmd.core.MeshUi
 import com.lumi.mmd.core.ModelChoice
@@ -249,8 +246,8 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     }
     val pickDir: () -> Unit = { try { pickFolder.launch(null) } catch (e: Exception) { controller.toast("无法打开系统的文件夹选择器") } }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { glView }, modifier = Modifier.fillMaxSize())
+    var studio by rememberSaveable { mutableStateOf(false) }
+    SceneLayers(glView, visible = (!home || studio) && route != "market" && !hideUi) {
         BoxSelectOverlay(controller)
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -266,7 +263,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
             when {
                 home -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
                     homeState.SaveableStateProvider("home") {
-                        StudioHome(controller, state, marketName, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
+                        StudioHome(controller, state, marketName, studio, { studio = it }, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
                             if (it != "market" && it != "settings") home = false
                             route = it
                         }
@@ -359,24 +356,6 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
 internal fun parentRoute(route: String): String? = if (route.isEmpty()) null else route.substringBeforeLast('/', "")
 
 // ============================================================================ 平时：干净的画面
-
-@Composable
-internal fun Modifier.glass(radius: Int = 24, panel: Boolean = false): Modifier {
-    val shape = RoundedCornerShape(radius.dp)
-    val light = ink.light
-    val base = if (light) Color.White else Color(0xFF101013)
-    val surface = Brush.linearGradient(listOf(
-        base.copy(if (panel) .98f else .88f), base.copy(if (panel) .89f else .68f),
-        base.copy(if (panel) .96f else .81f)))
-    val rim = Brush.linearGradient(0f to Color.White.copy(if (light) 1f else .56f),
-        .36f to Color.White.copy(.12f), .58f to ink.text.copy(.09f), 1f to Color.White.copy(.48f))
-    return shadow(if (panel) 12.dp else 8.dp, shape, clip = false,
-        ambientColor = Color(0x443B364C), spotColor = Color(0x59423956))
-        .clip(shape).background(surface)
-        .background(Brush.verticalGradient(0f to Color.White.copy(if (panel) .07f else .14f),
-            .26f to Color.Transparent, .91f to Color.Transparent, 1f to Color.White.copy(.055f)))
-        .border(.85.dp, rim, shape)
-}
 
 @Composable
 private fun DockTool(icon: ImageVector, label: String, action: () -> Unit) {

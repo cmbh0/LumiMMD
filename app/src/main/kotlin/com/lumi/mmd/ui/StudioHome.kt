@@ -20,10 +20,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -54,13 +55,13 @@ private val nav = listOf("主页" to LumiIcons.TabHome, "资料库" to LumiIcons
 private val filters = listOf("入口" to LumiIcons.Archive, "通知箱" to LumiIcons.Announce, "常用" to LumiIcons.Star, "创作" to LumiIcons.Person)
 
 @Composable
-internal fun StudioHome(controller: SceneController, state: UiState, nickname: String?, enter: () -> Unit,
+internal fun StudioHome(controller: SceneController, state: UiState, nickname: String?,
+                        studio: Boolean, changeStudio: (Boolean) -> Unit, enter: () -> Unit,
                         pick: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
     val prefs by controller.prefs.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var section by rememberSaveable { mutableIntStateOf(0) }
-    var studio by rememberSaveable { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     val settings = remember { context.getSharedPreferences("home", Context.MODE_PRIVATE) }
@@ -68,7 +69,7 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
     val library = Tool("模型和动作", LumiIcons.Archive) { open("library") }
     val add = Tool("导入文件", LumiIcons.Plus, pick)
     val tools = listOf(
-        Tool("场景工作台", LumiIcons.PanelLeft) { studio = true },
+        Tool("场景工作台", LumiIcons.PanelLeft) { changeStudio(true) },
         Tool("建模", LumiIcons.Cube) { open("create") }, add,
         Tool("新手教程", LumiIcons.Help) { controller.showTutorial(true) },
         Tool("角色", LumiIcons.Person) { open("cast") },
@@ -85,10 +86,10 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
         state.play.scripts.isNotEmpty() || state.audioName.isNotBlank() || state.hasCameraMotion
     val editor = if (occupied) "继续编辑" else "进入编辑器"
     BackHandler(studio || tab != 0 || section != 0) {
-        when { studio -> studio = false; tab != 0 -> tab = 0; else -> section = 0 }
+        when { studio -> changeStudio(false); tab != 0 -> tab = 0; else -> section = 0 }
     }
     if (studio) {
-        SceneHub(controller, state, enter, pick, open) { studio = false }
+        SceneHub(controller, state, enter, pick, open) { changeStudio(false) }
         return
     }
     fun website(path: String) {
@@ -101,95 +102,104 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
         val wide = maxWidth > maxHeight && maxWidth > 620.dp
         val padding = if (maxWidth < 370.dp) 17.dp else 21.dp
         val body = Modifier.align(Alignment.TopCenter).widthIn(max = if (wide) 900.dp else 590.dp).fillMaxSize()
-        key(tab, section) {
-            Column(body.padding(bottom = if (wide) 75.dp else 82.dp).verticalScroll(rememberScrollState()).padding(horizontal = padding)
-                .padding(top = if (wide) 10.dp else 28.dp, bottom = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (tab == 2) BareIcon(LumiIcons.Paperclip, "导入附件", Modifier.glass(24), size = 44.dp, iconSize = 22.dp, onClick = pick)
-                    else BareIcon(LumiIcons.Search, "搜索工具和模型", Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { search = true }
-                    if (wide) {
-                        Text(nav[tab].first, Modifier.padding(horizontal = 16.dp), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        if (tab == 0) Box(Modifier.weight(1f).padding(end = 16.dp)) { FilterStrip(section) { section = it } }
-                        else Spacer(Modifier.weight(1f))
-                    } else Spacer(Modifier.weight(1f))
+        val page = rememberLayerBackdrop()
+        val surface = rememberLayerBackdrop()
+        Box(body.layerBackdrop(surface).background(backdrop))
+        CompositionLocalProvider(LocalGlass provides surface) {
+            key(tab, section) {
+                // Capture inside the scroll clip so the lens can see the next rows, while focus
+                // and scroll-to-item requests keep each tappable row above the navigation bar.
+                Column(body.padding(bottom = if (wide) 75.dp else 82.dp)
+                    .verticalScroll(rememberScrollState()).layerBackdrop(page).graphicsLayer {}
+                    .background(backdrop).padding(horizontal = padding)
+                    .padding(top = if (wide) 10.dp else 28.dp, bottom = 18.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (tab == 2) BareIcon(LumiIcons.Paperclip, "导入附件", Modifier.glass(24), size = 44.dp, iconSize = 22.dp, onClick = pick)
+                        else BareIcon(LumiIcons.Search, "搜索工具和模型", Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { search = true }
+                        if (wide) {
+                            Text(nav[tab].first, Modifier.padding(horizontal = 16.dp), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            if (tab == 0) Box(Modifier.weight(1f).padding(end = 16.dp)) { FilterStrip(section) { section = it } }
+                            else Spacer(Modifier.weight(1f))
+                        } else Spacer(Modifier.weight(1f))
+                        when (tab) {
+                            0 -> BareIcon(LumiIcons.Heart, "常用工具", Modifier.glass(24), size = 44.dp, iconSize = 24.dp,
+                                tint = if (section == 2) Active else ink.text) { section = if (section == 2) 0 else 2 }
+                            1 -> SolidButton("管理", Modifier.height(42.dp), fill = Blue, content = Color.White) { open("library") }
+                            else -> BareIcon(if (prefs.darkUi) LumiIcons.Sun else LumiIcons.Moon, if (prefs.darkUi) "浅色主题" else "深色主题",
+                                Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { controller.updatePrefs(prefs.copy(darkUi = !prefs.darkUi)) }
+                        }
+                    }
+                    if (!wide) Text(nav[tab].first, Modifier.padding(top = 12.dp), fontSize = 33.sp,
+                        fontWeight = FontWeight.Bold, lineHeight = 41.sp, letterSpacing = (-.5).sp)
+                    val subtitle = when (tab) {
+                        1 -> "Lumi MMD"
+                        2 -> "Component Settings"
+                        else -> listOf("3 Categories", "3 Messages", "${stars.size} Favorites", "Studio Tools")[section]
+                    }
+                    if (!wide) Text(subtitle, Modifier.padding(top = 3.dp, bottom = 9.dp), color = ink.muted, fontSize = 15.sp)
                     when (tab) {
-                        0 -> BareIcon(LumiIcons.Heart, "常用工具", Modifier.glass(24), size = 44.dp, iconSize = 24.dp,
-                            tint = if (section == 2) Active else ink.text) { section = if (section == 2) 0 else 2 }
-                        1 -> SolidButton("管理", Modifier.height(42.dp), fill = Blue, content = Color.White) { open("library") }
-                        else -> BareIcon(if (prefs.darkUi) LumiIcons.Sun else LumiIcons.Moon, if (prefs.darkUi) "浅色主题" else "深色主题",
-                            Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { controller.updatePrefs(prefs.copy(darkUi = !prefs.darkUi)) }
-                    }
-                }
-                if (!wide) Text(nav[tab].first, Modifier.padding(top = 12.dp), fontSize = 33.sp,
-                    fontWeight = FontWeight.Bold, lineHeight = 41.sp, letterSpacing = (-.5).sp)
-                val subtitle = when (tab) {
-                    1 -> "Lumi MMD"
-                    2 -> "Component Settings"
-                    else -> listOf("3 Categories", "3 Messages", "${stars.size} Favorites", "Studio Tools")[section]
-                }
-                if (!wide) Text(subtitle, Modifier.padding(top = 3.dp, bottom = 9.dp), color = ink.muted, fontSize = 15.sp)
-                when (tab) {
-                    0 -> {
-                        if (!wide) FilterStrip(section) { section = it }
-                        Spacer(Modifier.height(if (wide) 9.dp else 21.dp))
-                        when (section) {
-                            0 -> {
-                                val online = @Composable {
-                                    HomeCard("联网版", "在线浏览模型、配件与场景", R.drawable.cover_market,
-                                        "模之屋", "国内版", "市场", wide) { open("market") }
+                        0 -> {
+                            if (!wide) FilterStrip(section) { section = it }
+                            Spacer(Modifier.height(if (wide) 9.dp else 21.dp))
+                            when (section) {
+                                0 -> {
+                                    val online = @Composable {
+                                        HomeCard("联网版", "在线浏览模型、配件与场景", R.drawable.cover_market,
+                                            "模之屋", "国内版", "市场", wide) { open("market") }
+                                    }
+                                    val local = @Composable {
+                                        HomeCard("本地版本", "本地离线使用，无需联网", R.drawable.cover_local,
+                                            state.models.firstOrNull()?.name ?: "Lumi MMD", BuildConfig.VERSION_NAME, editor, wide, enter)
+                                    }
+                                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                        Column(Modifier.weight(1f)) { online() }
+                                        Column(Modifier.weight(1f)) { local() }
+                                    } else { online(); Spacer(Modifier.height(16.dp)); local() }
+                                    Spacer(Modifier.height(16.dp))
+                                    HomeHeading("创作工具", "打开工作台，或从零开始建模")
+                                    Group(tools.take(4))
                                 }
-                                val local = @Composable {
-                                    HomeCard("本地版本", "本地离线使用，无需联网", R.drawable.cover_local,
-                                        state.models.firstOrNull()?.name ?: "Lumi MMD", BuildConfig.VERSION_NAME, editor, wide, enter)
-                                }
-                                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                    Column(Modifier.weight(1f)) { online() }
-                                    Column(Modifier.weight(1f)) { local() }
-                                } else { online(); Spacer(Modifier.height(16.dp)); local() }
-                                Spacer(Modifier.height(16.dp))
-                                HomeHeading("创作工具", "打开工作台，或从零开始建模")
-                                Group(tools.take(4))
-                            }
-                            1 -> News()
-                            else -> {
-                                val rows = if (section == 2) tools.filter { it.name in stars } else tools
-                                if (section == 2 && rows.isEmpty()) {
-                                    Text("在「创作」中点星标，把常用工具放到这里。", color = ink.muted)
-                                    TextButton({ section = 3 }) { Text("选择工具") }
-                                } else Group(rows, stars) { name ->
-                                    stars = if (name in stars) stars - name else stars + name
-                                    settings.edit().putStringSet("favorites", stars).apply()
+                                1 -> News()
+                                else -> {
+                                    val rows = if (section == 2) tools.filter { it.name in stars } else tools
+                                    if (section == 2 && rows.isEmpty()) {
+                                        Text("在「创作」中点星标，把常用工具放到这里。", color = ink.muted)
+                                        TextButton({ section = 3 }) { Text("选择工具") }
+                                    } else Group(rows, stars) { name ->
+                                        stars = if (name in stars) stars - name else stars + name
+                                        settings.edit().putStringSet("favorites", stars).apply()
+                                    }
                                 }
                             }
                         }
-                    }
-                    1 -> LibraryHome(controller, library, add, open)
-                    2 -> {
-                        Row(Modifier.fillMaxWidth().clip(GroupShape).background(card).clickable { open("market") }
-                            .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(62)
-                            Column(Modifier.padding(start = 14.dp)) {
-                                Text(nickname ?: "Lumi MMD", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (nickname == null) "模之屋账号与登录凭证" else "模之屋国内版 · 账号管理",
-                                    Modifier.padding(top = 5.dp), color = ink.muted, fontSize = 13.sp)
+                        1 -> LibraryHome(controller, library, add, open)
+                        2 -> {
+                            Row(Modifier.fillMaxWidth().clip(GroupShape).background(card).clickable { open("market") }
+                                .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(62)
+                                Column(Modifier.padding(start = 14.dp)) {
+                                    Text(nickname ?: "Lumi MMD", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (nickname == null) "模之屋账号与登录凭证" else "模之屋国内版 · 账号管理",
+                                        Modifier.padding(top = 5.dp), color = ink.muted, fontSize = 13.sp)
+                                }
                             }
+                            ShelfLabel("程序设置")
+                            Group(listOf(
+                                Tool("系统信息", LumiIcons.Info) { dialog = "系统信息" },
+                                Tool("辅助设置", LumiIcons.Settings) { open("settings") },
+                                Tool("作品导出", LumiIcons.Export) { open("export") },
+                                Tool("应用更新", LumiIcons.Reset) { website("releases/latest") },
+                                Tool("关于与支持", LumiIcons.Help) { dialog = "关于与支持" }
+                            ))
+                            ShelfLabel("主题设置")
+                            Group(listOf(Tool("外观", LumiIcons.Palette) { dialog = "外观" }))
                         }
-                        ShelfLabel("程序设置")
-                        Group(listOf(
-                            Tool("系统信息", LumiIcons.Info) { dialog = "系统信息" },
-                            Tool("辅助设置", LumiIcons.Settings) { open("settings") },
-                            Tool("作品导出", LumiIcons.Export) { open("export") },
-                            Tool("应用更新", LumiIcons.Reset) { website("releases/latest") },
-                            Tool("关于与支持", LumiIcons.Help) { dialog = "关于与支持" }
-                        ))
-                        ShelfLabel("主题设置")
-                        Group(listOf(Tool("外观", LumiIcons.Palette) { dialog = "外观" }))
                     }
                 }
             }
         }
-        BottomTabs(tab, Modifier.align(Alignment.BottomCenter).padding(horizontal = padding, vertical = if (wide) 7.dp else 12.dp)) {
+        BottomTabs(tab, page, Modifier.align(Alignment.BottomCenter).padding(horizontal = padding, vertical = if (wide) 7.dp else 12.dp)) {
             if (it == 0 && tab == 0) section = 0
             tab = it
         }
@@ -197,10 +207,17 @@ internal fun StudioHome(controller: SceneController, state: UiState, nickname: S
     if (dialog.isNotEmpty()) LumiDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
         text = {
             when (dialog) {
-                "外观" -> SwitchRow("深色界面", prefs.darkUi) { controller.updatePrefs(prefs.copy(darkUi = it)) }
+                "外观" -> Column {
+                    SwitchRow("深色界面", prefs.darkUi) { controller.updatePrefs(prefs.copy(darkUi = it)) }
+                    Text(when (glassMode(Build.VERSION.SDK_INT)) {
+                        GlassMode.LENS -> "液态玻璃 · 实时折射与背景模糊"
+                        GlassMode.BLUR -> "背景模糊 · 实时折射需要 Android 13"
+                        GlassMode.SOLID -> "纯色控件 · 实时折射需要 Android 13"
+                    }, color = ink.muted, fontSize = 13.sp)
+                }
                 "系统信息" -> Text("Lumi MMD  ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER}  ${Build.MODEL}")
                 else -> Column {
-                    Text("Lumi MMD  ${BuildConfig.VERSION_NAME}\n原生 MMD 编辑器 · OpenGL ES 3.0")
+                    Text("Lumi MMD  ${BuildConfig.VERSION_NAME}\n原生 MMD 编辑器 · OpenGL ES 3.0\nAndroidLiquidGlass · Backdrop 1.0.1\nKyant · Apache 2.0")
                     TextButton({ website("issues") }) { Text("反馈问题") }
                     TextButton({ controller.showTutorial(true); dialog = "" }) { Text("查看教程") }
                 }
@@ -224,8 +241,10 @@ private fun FilterStrip(index: Int, choose: (Int) -> Unit) {
             val active = i == index
             val width by animateFloatAsState(if (active) 1.56f else 1f, spring(stiffness = 500f), label = "栏目")
             val tint = if (active) Color.White else ink.muted
-            Row(Modifier.weight(width).height(44.dp).clip(CircleShape)
-                .background(if (active) Blue else card.copy(.48f)).clickable(role = Role.Tab) { choose(i) }
+            Row(Modifier.weight(width).height(44.dp)
+                .glass(22, tint = if (active) Blue else card, opacity = if (active) .96f else .52f,
+                    blurDp = 3f, elevation = active)
+                .clickable(role = Role.Tab) { choose(i) }
                 .semantics { selected = active }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, if (active) null else title, Modifier.size(21.dp), tint = tint)
                 if (active) Text(title, Modifier.padding(start = 6.dp), color = tint, fontSize = 15.sp,
@@ -236,13 +255,15 @@ private fun FilterStrip(index: Int, choose: (Int) -> Unit) {
 }
 
 @Composable
-private fun BottomTabs(current: Int, modifier: Modifier, select: (Int) -> Unit) {
+private fun BottomTabs(current: Int, page: Backdrop, modifier: Modifier, select: (Int) -> Unit) {
     BoxWithConstraints(modifier.widthIn(max = 535.dp).fillMaxWidth().height(63.dp)
-        .shadow(6.dp, CircleShape, ambientColor = Color(0x55111122), spotColor = Color(0x44111122)).background(card.copy(.93f))
-        .border(1.dp, Color.White.copy(.5f), CircleShape).padding(4.dp)) {
+        .glass(32, source = page, tint = card, opacity = .63f, blurDp = 9f).padding(4.dp)) {
         val progress by animateFloatAsState(current.toFloat(), spring(dampingRatio = .76f, stiffness = 530f), label = "页签")
         val width = maxWidth / 3
-        Box(Modifier.offset(x = width * progress).width(width).fillMaxHeight().clip(CircleShape).background(ink.text.copy(.085f)))
+        val movement = kotlin.math.abs(progress - current).coerceAtMost(1f)
+        Box(Modifier.offset(x = width * progress).width(width).fillMaxHeight()
+            .glass(28, source = page, tint = if (ink.light) Color(0xFFE1E4EA) else Color(0xFF3E424C),
+                opacity = .72f - movement * .32f, blurDp = 6f, elevation = false, strength = .65f + movement))
         Row {
             nav.forEachIndexed { index, (title, symbol) ->
                 val tint = if (current == index) Active else ink.text
@@ -271,25 +292,21 @@ private fun HomeCard(title: String, description: String, cover: Int, name: Strin
     val painter = painterResource(cover)
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (wide) 2.05f else 1.8f).clip(RoundedCornerShape(23.dp))
         .background(card).clickable(onClick = onClick)) {
-        val w = maxWidth
+        val artwork = rememberLayerBackdrop()
         val h = maxHeight
         val foot = (h * .31f).coerceIn(58.dp, 75.dp)
-        Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(foot).clip(RoundedCornerShape(22.dp))
-            .border(.8.dp, Color.White.copy(.50f), RoundedCornerShape(22.dp))) {
-            Image(painter, null, Modifier.align(Alignment.BottomCenter).requiredSize(w, h)
-                .offset(y = -(h - foot) / 2).blur(16.dp), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-            val opacity = if (Build.VERSION.SDK_INT >= 31) .70f else .89f
-            Row(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(card.copy(opacity), card.copy(opacity - .13f), card.copy(opacity))))
-                .padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(43)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(version, fontSize = 13.sp, color = ink.muted, lineHeight = 18.sp)
-                }
-                Text(action, Modifier.clip(CircleShape).background(card).padding(horizontal = 14.dp, vertical = 9.dp),
-                    fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Image(painter, null, Modifier.fillMaxSize().layerBackdrop(artwork),
+            contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(foot)
+            .glass(22, source = artwork, tint = card, opacity = .54f, blurDp = 8f)
+            .padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(43)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(version, fontSize = 13.sp, color = ink.muted, lineHeight = 18.sp)
             }
+            Text(action, Modifier.clip(CircleShape).background(card).padding(horizontal = 14.dp, vertical = 9.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }

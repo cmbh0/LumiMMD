@@ -121,7 +121,13 @@ class MmdSurfaceView(context: Context, private val controller: SceneController) 
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) = controller.onResize(width, height)
 
-    override fun onDrawFrame(gl: GL10?) = controller.drawFrame()
+    @Volatile internal var renderedFrames = 0L
+        private set
+
+    override fun onDrawFrame(gl: GL10?) {
+        controller.drawFrame()
+        renderedFrames++
+    }
 
     private fun gl(block: () -> Unit) {
         queueEvent(block)

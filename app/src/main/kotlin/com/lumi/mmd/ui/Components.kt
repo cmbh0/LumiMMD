@@ -1,5 +1,8 @@
 package com.lumi.mmd.ui
 
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
@@ -432,9 +435,13 @@ fun InkSwitch(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean 
             .semantics(mergeDescendants = true) { role = Role.Switch; this.selected = checked; if (label.isNotEmpty()) contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = 45.dp, height = 28.dp).clip(CircleShape)
-            .background(if (enabled) track else ink.line), contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.offset(x = thumb.value).size(22.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+        val rail = rememberLayerBackdrop()
+        Box(Modifier.size(width = 45.dp, height = 28.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxSize().layerBackdrop(rail).background(if (enabled) track else ink.line, CircleShape))
+            val moving = (1f - kotlin.math.abs(thumb.value.value - 11.5f) / 8.5f).coerceIn(0f, 1f)
+            Box(Modifier.offset(x = thumb.value).size(22.dp)
+                .glass(11, source = rail, tint = Color.White, opacity = .87f - .6f * moving,
+                    blurDp = 1f, strength = 1f + moving))
         }
     }
 }
@@ -647,18 +654,18 @@ fun LumiSlider(
     val pressed by interaction.collectIsPressedAsState()
     val diameter by animateDpAsState(if (dragging || pressed) 24.dp else 18.dp,
         spring(dampingRatio = .68f, stiffness = 620f), label = "滑杆手柄")
+    val rail = rememberLayerBackdrop()
     Slider(
         value = value, onValueChange = onValueChange, valueRange = valueRange, enabled = enabled,
         onValueChangeFinished = onValueChangeFinished, modifier = modifier, interactionSource = interaction,
         thumb = {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(diameter).shadow(3.dp, CircleShape)
-                    .background(if (enabled) Color.White else ink.faint, CircleShape)
-                    .border(.7.dp, ink.text.copy(.12f), CircleShape))
+                Box(Modifier.size(diameter).glass(12, source = rail, tint = if (enabled) Color.White else ink.faint,
+                    opacity = if (pressed || dragging) .45f else .88f, blurDp = 1f, strength = 1.3f))
             }
         },
         track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(11.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(24.dp).layerBackdrop(rail)) {
                 val span = state.valueRange.endInclusive - state.valueRange.start
                 val f = if (span > 0f) ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f) else 0f
                 val y = size.height / 2f

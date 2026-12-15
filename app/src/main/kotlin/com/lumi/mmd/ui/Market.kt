@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.lumi.mmd.core.*
 import kotlinx.coroutines.*
 
@@ -194,13 +196,17 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
             }
             else -> {
                 FilterInput(keyword, "搜索" + group.title) { keyword = it }
-                Row(Modifier.padding(vertical = 9.dp).fillMaxWidth().clip(CircleShape).background(ink.well).padding(3.dp)) {
-                    for (tab in Department.values()) {
-                        val active = group == tab
-                        Box(Modifier.weight(1f).then(if (active) Modifier.glass(22) else Modifier.clip(CircleShape))
-                            .clickable { group = tab }.height(36.dp), contentAlignment = Alignment.Center) {
-                            Text(tab.title, color = if (active) ink.text else ink.muted, fontSize = 14.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                val rail = rememberLayerBackdrop()
+                Box(Modifier.padding(vertical = 9.dp).fillMaxWidth()) {
+                    Box(Modifier.matchParentSize().layerBackdrop(rail).background(ink.well, CircleShape))
+                    Row(Modifier.padding(3.dp)) {
+                        for (tab in Department.values()) {
+                            val active = group == tab
+                            Box(Modifier.weight(1f).then(if (active) Modifier.glass(22, source = rail, opacity = .84f) else Modifier.clip(CircleShape))
+                                .clickable { group = tab }.height(36.dp), contentAlignment = Alignment.Center) {
+                                Text(tab.title, color = if (active) ink.text else ink.muted, fontSize = 14.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                            }
                         }
                     }
                 }
@@ -216,23 +222,27 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentit
                         keyword = ""; mmd = true; sort = 1; page = 1; refresh++
                     }
                     else -> {
-                        LazyVerticalGrid(GridCells.Adaptive(144.dp), Modifier.weight(1f), state = grid,
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(catalog.works.distinctBy { it.id }, key = { it.id }) { item ->
-                                Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { selected = item }) {
-                                    Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(1.12f), true)
-                                    Text(item.title, Modifier.padding(top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                    Text(item.author, fontSize = 12.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val results = rememberLayerBackdrop()
+                        Box(Modifier.weight(1f)) {
+                            LazyVerticalGrid(GridCells.Adaptive(144.dp), Modifier.fillMaxSize().layerBackdrop(results).background(ink.paper), state = grid,
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 68.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(catalog.works.distinctBy { it.id }, key = { it.id }) { item ->
+                                    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { selected = item }) {
+                                        Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(1.12f), true)
+                                        Text(item.title, Modifier.padding(top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text(item.author, fontSize = 12.sp, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(bottom = 5.dp).glass(24), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            BareIcon(LumiIcons.ChevronLeft, "上一页", enabled = page > 1) { page-- }
-                            Text("$page / ${catalog.lastPage}   ·   共 ${catalog.total} 件", fontSize = 13.sp)
-                            BareIcon(LumiIcons.ChevronRight, "下一页", enabled = page < catalog.lastPage) { page++ }
+                            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 5.dp)
+                                .glass(24, source = results, opacity = .76f, blurDp = 10f).blockTouches(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                BareIcon(LumiIcons.ChevronLeft, "上一页", enabled = page > 1) { page-- }
+                                Text("$page / ${catalog.lastPage}   ·   共 ${catalog.total} 件", fontSize = 13.sp)
+                                BareIcon(LumiIcons.ChevronRight, "下一页", enabled = page < catalog.lastPage) { page++ }
+                            }
                         }
                     }
                 }

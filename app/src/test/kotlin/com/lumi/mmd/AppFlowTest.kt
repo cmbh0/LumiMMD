@@ -1,6 +1,11 @@
 package com.lumi.mmd
 
 import com.lumi.mmd.ui.LocalMarket
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.lumi.mmd.ui.glass
 import com.lumi.mmd.ui.LocalMarketVault
 import com.lumi.mmd.core.MarketVault
 import androidx.compose.runtime.CompositionLocalProvider
@@ -104,7 +109,7 @@ import org.robolectric.shadows.ShadowToast
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w891dp-h411dp-land-420dpi")
+@Config(sdk = [35], qualifiers = "w891dp-h411dp-land-420dpi")
 class AppFlowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -392,6 +397,42 @@ class AppFlowTest {
         rule.waitForIdle()
     }
 
+    // Compare the same backdrop and tint with refraction disabled and enabled.
+    @Test fun glassRefractsStripes() = guarded("glass") {
+        var strength by mutableFloatStateOf(0f)
+        rule.setContent {
+            TestRoot {
+                val stripes = rememberLayerBackdrop()
+                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().layerBackdrop(stripes)) {
+                        val band = 5.dp.toPx()
+                        var x = 0f
+                        while (x < size.width) {
+                            drawRect(Color(0xFF1560DF), Offset(x, 0f), androidx.compose.ui.geometry.Size(band, size.height))
+                            x += band * 2f
+                        }
+                    }
+                    Box(Modifier.size(280.dp, 110.dp).glass(40, source = stripes, blurDp = 0f,
+                        tint = Color.White, opacity = .12f, elevation = false, strength = strength))
+                }
+            }
+        }
+        rule.waitForIdle()
+        val before = capture(rule.activity.window)
+        rule.runOnIdle { strength = 1.5f }
+        rule.waitForIdle()
+        val after = capture(rule.activity.window)
+        val density = rule.activity.resources.displayMetrics.density
+        val cx = before.width / 2
+        val cy = before.height / 2
+        fun differences(from: Int, to: Int) = (from..to).sumOf { x ->
+            (-15..15).count { y -> before.getPixel(cx + x, cy + y) != after.getPixel(cx + x, cy + y) }
+        }
+        assertEquals(0, differences(-20, 20))
+        assertTrue("Glass should bend stripes along the right rim",
+            differences((128 * density).toInt(), (139 * density).toInt()) > 20)
+    }
+
     private fun enterEditor() { tapText("进入编辑器") }
 
     @Test fun tutorialOnFirstLaunch() = guarded("tutorial") {
@@ -656,7 +697,7 @@ class AppFlowTest {
         rule.onNodeWithText("登录").assertExists()
     }
 
-    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
     @Test fun marketConditions() = guarded("support") {
         tall = true
         start()
@@ -1200,7 +1241,7 @@ class AppFlowTest {
      * 竖屏：同一套界面，菜单卡片和工具面板换到下半屏，模型露在上面。
      * 有真实素材时用它们（截图好看），没有就用测试自己生成的人偶。
      */
-    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
     @Test fun portraitLayout() = guarded("portrait") {
         tall = true
         val dir = System.getProperty("lumi.assets").orEmpty().ifEmpty { null }?.let { File(it) }?.takeIf { File(it, "model.pmx").isFile }
