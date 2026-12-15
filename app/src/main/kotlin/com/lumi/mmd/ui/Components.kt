@@ -362,6 +362,11 @@ fun Chip(
 
 /** 按按钮上的文字挑一个合适的图标（所有操作按钮都带图标）。 */
 private fun iconFor(text: String): ImageVector = when {
+    text.startsWith("保存") -> LumiIcons.Save
+    text == "点赞" -> LumiIcons.Heart
+    text == "关注作者" -> LumiIcons.Person
+    text == "收藏" -> LumiIcons.Star
+    text == "投币" || text.endsWith("枚 P 币") -> LumiIcons.Coin
     text.contains("导入文件夹") || text.contains("文件夹") -> LumiIcons.Folder
     text == "添加" -> LumiIcons.Plus
     text == "已添加" -> LumiIcons.Check

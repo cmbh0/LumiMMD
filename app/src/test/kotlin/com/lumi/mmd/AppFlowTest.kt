@@ -1,6 +1,8 @@
 package com.lumi.mmd
 
 import com.lumi.mmd.ui.LocalMarket
+import com.lumi.mmd.ui.LocalMarketVault
+import com.lumi.mmd.core.MarketVault
 import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Context
 import android.graphics.Bitmap
@@ -179,7 +181,9 @@ class AppFlowTest {
         }
     }
 
-    private fun start(backdropPng: File? = null) {
+    private val market = MarketFixture()
+
+    private fun start(backdropPng: File? = null, vault: MarketVault? = null) {
         controller = newController()
         val view = if (backdropPng != null && backdropPng.isFile) {
             ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(BitmapFactory.decodeFile(backdropPng.path)) }
@@ -190,7 +194,13 @@ class AppFlowTest {
             )
         }
         backdrop = view
-        rule.setContent { TestRoot { CompositionLocalProvider(LocalMarket provides MarketFixture) { MainScreen(controller, view) } } }
+        rule.setContent {
+            TestRoot {
+                CompositionLocalProvider(LocalMarket provides market, LocalMarketVault provides vault) {
+                    MainScreen(controller, view)
+                }
+            }
+        }
         settle()
     }
 
@@ -646,11 +656,47 @@ class AppFlowTest {
         rule.onNodeWithText("登录").assertExists()
     }
 
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun marketConditions() = guarded("support") {
+        tall = true
+        start()
+        marketCookies("support")
+        tapText("市场")
+        waitForText("模型样例 1")
+        tapText("模型样例 1")
+        waitForText("下载并导入")
+        rule.onNodeWithText("投币").assertDoesNotExist()
+        tapText("下载并导入")
+        waitForText("关注作者")
+        shot("market_conditions")
+        tapText("点赞")
+        waitForText("已点赞")
+        waitForText("重新下载")
+        tapText("投币")
+        waitForText("2 枚 P 币")
+        tapText("2 枚 P 币")
+        rule.onNodeWithText("确认投 2 枚").assertExists()
+        tapText("取消")
+        rule.onNodeWithText("确认投 2 枚").assertDoesNotExist()
+        assertTrue(market.pointRequests.isEmpty())
+        tapText("投币")
+        waitForText("1 枚 P 币")
+        tapText("1 枚 P 币")
+        tapText("确认投 1 枚")
+        waitForText("已投币")
+        assertEquals(listOf(1), market.pointRequests.toList())
+    }
+
     // Home shortcuts
     @Test fun dockAndMarket() = guarded("dock") {
-        start()
+        // Exercise the actual encrypted record across two Market instances. Robolectric
+        // has no Android Keystore, so supply a JVM-generated AES key for this test.
+        val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val vault = MarketVault(context) { key }
+        start(vault = vault)
         tapText("市场")
         rule.onNodeWithText("模之屋").assertExists()
+        waitForText("配件")
         tapText("配件")
         tapText("场景")
         waitForText("场景样例 1")
@@ -663,15 +709,22 @@ class AppFlowTest {
         rule.onNodeWithText("场景样例 2").assertExists()
         tapText("登录")
         rule.onNodeWithText("登录模之屋").assertExists()
+        rule.onNodeWithText("保存登录凭证").assertExists()
         marketCookies("fixture")
+        tapText("保存登录凭证")
         rule.mainClock.advanceTimeBy(900)
         waitForText("退出登录")
         rule.onNodeWithText("国内版  ·  测试用户").assertExists()
         waitForText("场景样例 2")
+        assertEquals("fixture", vault.load()?.uid)
         tapIcon("关闭市场")
+        rule.runOnIdle { com.lumi.mmd.core.MarketSession.clear() }
+        assertTrue(com.lumi.mmd.core.MarketSession.read() == null)
         tapText("市场")
         waitForText("退出登录")
+        rule.onNodeWithText("保存凭证").assertExists()
         tapText("退出登录")
+        assertTrue(vault.load() == null)
         rule.onNodeWithText("登录").assertExists()
         tapIcon("关闭市场")
         tapText("市场")
@@ -1152,16 +1205,26 @@ class AppFlowTest {
         tall = true
         val dir = System.getProperty("lumi.assets").orEmpty().ifEmpty { null }?.let { File(it) }?.takeIf { File(it, "model.pmx").isFile }
         start(dir?.let { File(it, "backdrop_tall_view.png") })
-        shot("home_portrait")
-        tapIcon("浅色主题")
-        assertTrue(!controller.prefs.value.darkUi)
         shot("home_light")
+        tapIcon("通知箱")
+        shot("home_news")
+        tapIcon("入口")
+        tapText("资料库")
+        shot("home_library")
+        tapText("我的")
+        shot("home_profile")
+        tapIcon("深色主题")
+        assertTrue(controller.prefs.value.darkUi)
+        tapText("主页")
+        shot("home_portrait")
+        tapIcon("搜索工具和模型")
+        tapIcon("关闭搜索")
+        tapText("场景工作台")
         tapIcon("收起侧栏")
         shot("home_collapsed")
         tapIcon("展开侧栏")
-        tapIcon("搜索工具和模型")
-        tapIcon("关闭搜索")
-        tapIcon("深色主题")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        ui()
         enterEditor()
         rule.onNodeWithText("场景还是空的").assertExists()
         shot("P0_empty")

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
@@ -31,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.lumi.mmd.core.*
 import kotlinx.coroutines.*
 
+internal val LocalMarketVault = staticCompositionLocalOf<MarketVault?> { null }
 internal val LocalMarket = staticCompositionLocalOf<MarketApi> { PlayBox }
 
 private suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): T? = try {
@@ -43,10 +45,16 @@ private suspend fun <T> request(failed: (MarketError) -> Unit, block: () -> T): 
 }
 
 @Composable
-internal fun Market(controller: SceneController, onImport: () -> Unit, close: () -> Unit) {
+internal fun Market(controller: SceneController, onImport: () -> Unit, onIdentity: (String?) -> Unit, close: () -> Unit) {
     val api = LocalMarket.current
+    val context = LocalContext.current
+    val vault = LocalMarketVault.current ?: remember { MarketVault(context) }
+    var restoring by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf<MarketAccount?>(null) }
-    var pending by remember { mutableStateOf(MarketSession.read()) }
+    var pending by remember { mutableStateOf<MarketSession?>(null) }
+    var savedSession by remember { mutableStateOf<MarketSession?>(null) }
     var checkError by remember { mutableStateOf("") }
     var checkAttempt by remember { mutableIntStateOf(0) }
     val session = account?.session
@@ -61,28 +69,51 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
     val grid = rememberLazyGridState()
     var result by remember(group, keyword, sort, mmd, page) { mutableStateOf<Catalog?>(null) }
     var error by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        savedSession = withContext(Dispatchers.IO) { vault.load() }
+        pending = MarketSession.read() ?: savedSession
+        restoring = false
+    }
     fun disconnect() {
+        onIdentity(null)
+        savedSession = null
+        vault.clear()
         MarketSession.clear()
         pending = null
         account = null
         checkError = ""
     }
     fun startLogin() {
-        pending = MarketSession.read()
+        pending = MarketSession.read() ?: savedSession
         login = pending == null
     }
     fun expired() {
         disconnect()
         controller.toast("登录已失效，请重新登录")
     }
+    fun connected(verified: MarketAccount) {
+        account = verified
+        pending = null
+        onIdentity(verified.nickname)
+        login = false
+    }
     LaunchedEffect(pending, checkAttempt) {
         val candidate = pending ?: return@LaunchedEffect
         checkError = ""
         val verified = request({
-            if (it.expired) expired() else checkError = "暂时无法验证账号，已保留本机登录态"
+            val saved = savedSession
+            when {
+                !it.expired -> checkError = "暂时无法验证账号，已保留本机登录态"
+                // Only try the saved record for the same account and once per restore.
+                saved != null && candidate.uid == saved.uid && !candidate.sameAs(saved) -> pending = saved
+                else -> expired()
+            }
         }) { api.verify(candidate) } ?: return@LaunchedEffect
-        account = verified
-        pending = null
+        if (savedSession != null && savedSession?.uid != candidate.uid) {
+            savedSession = null
+            vault.clear()
+        }
+        connected(verified)
     }
     fun back() {
         when {
@@ -93,8 +124,8 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
         }
     }
     BackHandler { back() }
-    LaunchedEffect(group, keyword, sort, mmd, page, refresh, session, pending) {
-        if (pending != null) return@LaunchedEffect
+    LaunchedEffect(group, keyword, sort, mmd, page, refresh, session, pending, restoring) {
+        if (pending != null || restoring) return@LaunchedEffect
         error = ""
         result = null
         if (keyword.isNotBlank()) delay(350)
@@ -119,15 +150,29 @@ internal fun Market(controller: SceneController, onImport: () -> Unit, close: ()
                 Text("国内版  ·  " + (account?.nickname ?: "简体中文"), color = ink.muted, fontSize = 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!login && !checking) SolidButton(if (session != null) "退出登录" else "登录", icon = LumiIcons.Person) {
-                if (session != null) disconnect() else startLogin()
+            if (session != null) {
+                PillButton(if (saving) "保存中…" else "保存凭证", color = ink.accent, enabled = !saving) {
+                    val current = account ?: return@PillButton
+                    saving = true
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) { runCatching { vault.save(current) }.isSuccess }
+                        saving = false
+                        controller.toast(if (saved) "已在本机加密保存登录凭证" else "加密保存失败，网页登录仍然有效")
+                    }
+                }
+                TextButton(onClick = { disconnect() }, enabled = !saving) {
+                    Text("退出登录", color = ink.muted, fontSize = 13.sp)
+                }
+            } else if (!login && !checking && !restoring) {
+                SolidButton("登录", icon = LumiIcons.Person) { startLogin() }
             }
         }
         val work = selected
         when {
-            login -> Login { candidate ->
-                login = false
-                pending = candidate
+            restoring -> Loading()
+            login -> Login(api, vault) { verified, message ->
+                connected(verified)
+                controller.toast(message)
             }
             pending != null -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -204,9 +249,15 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
     var password by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
     var files by remember { mutableStateOf(emptyList<Distribution>()) }
+    var missing by remember { mutableStateOf(emptyList<String>()) }
+    var blocked by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var amounts by remember { mutableStateOf(emptyList<Int>()) }
+    var coins by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    val failed: (MarketError) -> Unit = { if (session != null && it.expired) expired() else error = it.notice }
+    val failed: (MarketError) -> Unit = {
+        if (session != null && it.expired) expired() else error = it.notice
+    }
     LaunchedEffect(retry) {
         error = ""
         info = request(failed) { api.detail(item.id, session) }
@@ -216,6 +267,72 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
         if (error.isEmpty()) Loading() else Retry(error) { retry++ }
         return
     }
+    fun act(action: Support, amount: Int = 0) {
+        if (session == null || busy || action in data.completed) return
+        busy = true
+        error = ""
+        scope.launch {
+            if (action == Support.POINT && amount == 0) {
+                amounts = request(failed) { api.pointOptions(data, session) }.orEmpty()
+            } else {
+                val ok = request({
+                    if (action == Support.POINT && !it.expired) {
+                        error = "投币未确认，请先核对账号余额和记录，勿重复提交。" + it.notice.removeSuffix("后重试")
+                    } else failed(it)
+                }) { api.support(data, action, amount, session) }
+                if (ok != null) {
+                    info = data.copy(completed = data.completed + action)
+                }
+                // Re-read after an ambiguous network failure as well. Never replay a POST.
+                if (ok != null || error.isNotBlank()) {
+                    val current = request({ if (it.expired) expired() }) { api.detail(item.id, session) }
+                    if (current != null) info = current.copy(completed = info?.completed.orEmpty() + current.completed)
+                }
+            }
+            busy = false
+        }
+    }
+    fun download() {
+        if (session == null || busy) return
+        val input = password
+        if (data.locked && input.isBlank()) { error = "请输入配布密码"; return }
+        busy = true
+        error = ""
+        scope.launch {
+            val result = request({
+                failed(it)
+                missing = it.missing
+                blocked = missing.isNotEmpty() || Support.values().any { action -> action.mentioned(it.notice) } ||
+                    it.notice == "暂无可下载文件"
+            }) { api.files(item.id, input, session) }
+            if (result != null) {
+                blocked = false
+                missing = emptyList()
+                if (result.size == 1) { import(result.single()); return@launch }
+                files = result
+            }
+            busy = false
+        }
+    }
+    if (amounts.isNotEmpty() && coins == 0) {
+        LumiDialog(onDismissRequest = { amounts = emptyList() }, title = { Text("选择投币数量") },
+            text = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (amount in amounts) PillButton("$amount 枚 P 币", color = ink.accent) { coins = amount }
+                }
+            }, confirmButton = { TextButton({ amounts = emptyList() }) { Text("取消") } })
+    }
+    if (coins > 0) {
+        LumiDialog(onDismissRequest = { amounts = emptyList(); coins = 0 }, title = { Text("确认投币") },
+            text = { Text("为「" + data.work.title + "」投 " + coins + " 枚 P 币？确认后将从当前账号扣除。") },
+            dismissButton = { TextButton(onClick = { amounts = emptyList(); coins = 0 }) { Text("取消") } },
+            confirmButton = { TextButton(onClick = {
+                val amount = coins
+                coins = 0
+                amounts = emptyList()
+                act(Support.POINT, amount)
+            }) { Text("确认投 $coins 枚") } })
+    }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (data.pictures.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(data.pictures) { Cover(it, Modifier.fillParentMaxWidth(if (data.pictures.size > 1) .9f else 1f).height(268.dp), false) }
@@ -223,15 +340,10 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
         Text(data.work.title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("${data.work.author}   ·   ${data.work.downloads} 次下载   ${data.work.date.take(10)}", color = ink.muted, fontSize = 13.sp)
         if (data.permissions.isNotEmpty()) Text(data.permissions, color = ink.accent, fontSize = 13.sp)
-        if (data.requirements.isNotEmpty()) Text("配布条件  " + data.requirements, fontSize = 14.sp)
-        if (data.description.isNotBlank()) Text(data.description, fontSize = 14.sp, lineHeight = 22.sp)
-        Hairline()
-        Text("请遵守作者的使用条款。支持 ZIP 和单模型文件。", color = ink.muted, fontSize = 13.sp)
-        if (error.isNotEmpty()) Text(error, color = ink.danger)
+        if (data.requirements.isNotEmpty() && data.unavailable.isEmpty()) Text("配布条件  " + data.requirements, fontSize = 14.sp)
         when {
+            data.unavailable.isNotEmpty() -> Text(data.unavailable, color = ink.muted)
             session == null -> SolidButton("登录后下载", onClick = login)
-            !data.downloadable -> Text("作者未开放下载", color = ink.muted)
-            busy -> Loading()
             files.isNotEmpty() -> {
                 Text("选择文件导入" + group.title, fontWeight = FontWeight.Medium)
                 files.forEach { file ->
@@ -240,20 +352,41 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
             }
             else -> {
                 if (data.locked) FilterInput(password, "配布密码", secret = true) { password = it }
-                SolidButton("同意条款并获取文件") {
-                    val input = password
-                    if (data.locked && input.isBlank()) error = "请输入配布密码"
-                    else {
-                        busy = true
-                        error = ""
-                        scope.launch {
-                            files = request(failed) { api.files(item.id, input, session) }.orEmpty()
-                            busy = false
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (data.downloadable) SolidButton(if (blocked) "重新下载" else "下载并导入", onClick = ::download)
+                else {
+                    Text("当前账号暂时无法下载此作品", color = ink.muted)
+                    PillButton("重新检查") { retry++ }
+                }
+                val actions = Support.values().filter { action ->
+                    action in data.required || missing.any(action::mentioned) || action.mentioned(error)
+                }
+                if (blocked || !data.downloadable) {
+                    if (error.isNotEmpty()) Text(error, color = ink.danger)
+                    if (missing.isNotEmpty() && error.isBlank()) Text("上次下载提示", color = ink.muted, fontSize = 13.sp)
+                    for (message in missing) Text("•  $message", fontSize = 14.sp)
+                    if (actions.isNotEmpty()) Column(Modifier.fillMaxWidth().glass(19).padding(horizontal = 14.dp)) {
+                        actions.forEachIndexed { index, action ->
+                            if (index != 0) Hairline()
+                            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val complete = action in data.completed
+                                Text(when (action) {
+                                    Support.FOLLOW -> data.work.author
+                                    Support.LIKE -> "作品点赞"
+                                    Support.COLLECT -> "作品收藏"
+                                    Support.POINT -> "作品投币"
+                                }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                if (complete) Text("已" + action.label.removeSuffix("作者"), color = ink.muted, fontSize = 13.sp)
+                                else PillButton(action.label, enabled = !busy, color = ink.accent) { act(action) }
+                            }
                         }
                     }
-                }
+                } else if (error.isNotEmpty()) Text(error, color = ink.danger)
             }
         }
+        Text("下载即表示同意作者的使用条款。支持 ZIP 和单模型文件。", color = ink.muted, fontSize = 13.sp)
+        Hairline()
+        if (data.description.isNotBlank()) Text(data.description, fontSize = 14.sp, lineHeight = 22.sp)
     }
 }
 
@@ -299,28 +432,72 @@ internal fun allowedLoginPage(uri: Uri): Boolean {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Login(done: (MarketSession) -> Unit) {
+private fun Login(api: MarketApi, vault: MarketVault, done: (MarketAccount, String) -> Unit) {
     var pageError by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf("www.aplaybox.com") }
-    // Cookie changes from SPA logins do not necessarily trigger a page navigation.
-    LaunchedEffect(Unit) {
+    var page by remember { mutableStateOf<WebView?>(null) }
+    var attempts by remember { mutableIntStateOf(0) }
+    var checking by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("") }
+    // The site can complete login without a page navigation. Keep WebView alive
+    // until verification succeeds, including after a timeout or a partial cookie pair.
+    LaunchedEffect(attempts) {
+        var last: MarketSession? = null
+        var manual = attempts > 0
+        if (manual && MarketSession.read() == null) {
+            // Re-enter the official login route so the site can restore its own
+            // session and reissue domain cookies. Do not inspect form fields or JS storage.
+            if (host == "www.aplaybox.com" && page?.url?.let { Uri.parse(it).path } == "/") {
+                page?.loadUrl(MarketDownload.HOME + "login")
+            }
+            checking = true
+            hint = "正在同步网页登录状态…"
+            withTimeoutOrNull(5000) { while (MarketSession.read() == null) delay(200) }
+            checking = false
+            if (MarketSession.read() == null) hint = "还未收到官网凭证。请完成登录再点保存。"
+        }
         while (true) {
             val candidate = MarketSession.read()
-            if (candidate != null) {
-                withContext(Dispatchers.IO) { CookieManager.getInstance().flush() }
-                done(candidate)
-                break
-            }
-            delay(450)
+            if (candidate != null && !candidate.sameAs(last)) {
+                last = candidate
+                checking = true
+                hint = "正在验证账号…"
+                val verified = request({
+                    hint = if (it.expired) "官网未接受当前凭证，请重新登录" else "验证未完成，请点保存重试"
+                }) { api.verify(candidate) }
+                if (verified != null && candidate.sameAs(MarketSession.read())) {
+                    val persist = manual
+                    val message = withContext(Dispatchers.IO) {
+                        CookieManager.getInstance().flush()
+                        if (persist) {
+                            if (runCatching { vault.save(verified) }.isSuccess) "已在本机加密保存登录凭证"
+                            else "登录成功，加密保存失败。可点顶部保存按钮重试"
+                        } else {
+                            if (!candidate.sameAs(vault.load())) vault.clear()
+                            "已登录 · " + verified.nickname
+                        }
+                    }
+                    done(verified, message)
+                    break
+                }
+                checking = false
+                manual = false
+            } else if (candidate == null) last = null
+            delay(500)
         }
     }
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(host, color = ink.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+        PillButton(if (checking) "正在验证…" else "保存登录凭证", color = ink.accent, enabled = !checking) { attempts++ }
+    }
+    if (hint.isNotEmpty()) Text(hint, Modifier.padding(bottom = 8.dp), fontSize = 13.sp, color = ink.muted)
     if (pageError) {
         Retry("无法打开模之屋登录页，请检查网络") { pageError = false }
         return
     }
-    Text(host, color = ink.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
     AndroidView(factory = { context ->
         WebView(context).apply {
+            page = this
             CookieManager.getInstance().setAcceptCookie(true)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -348,5 +525,5 @@ private fun Login(done: (MarketSession) -> Unit) {
                     location.replace('https://www.aplaybox.com/login')</script>""",
                 "text/html", "UTF-8", null)
         }
-    }, modifier = Modifier.fillMaxSize(), onRelease = { it.stopLoading(); it.destroy() })
+    }, modifier = Modifier.fillMaxSize(), onRelease = { page = null; it.stopLoading(); it.destroy() })
 }

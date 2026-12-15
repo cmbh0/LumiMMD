@@ -1,7 +1,13 @@
 package com.lumi.mmd.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -9,204 +15,372 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.mmd.BuildConfig
+import com.lumi.mmd.R
 import com.lumi.mmd.core.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
-private data class Tool(val name: String, val icon: ImageVector, val run: () -> Unit)
+private val Blue = Color(0xFF689AFF)
+private val Active = Color(0xFF008AFF)
+private val GroupShape = RoundedCornerShape(30.dp)
+private val card: Color @Composable get() = if (ink.light) Color.White else Color(0xFF202024)
+private val backdrop: Color @Composable get() = if (ink.light) Color(0xFFF3F3F4) else Color(0xFF0C0C0E)
+private val nav = listOf("主页" to LumiIcons.TabHome, "资料库" to LumiIcons.TabLibrary, "我的" to LumiIcons.TabProfile)
+private val filters = listOf("入口" to LumiIcons.Archive, "通知箱" to LumiIcons.Announce, "常用" to LumiIcons.Star, "创作" to LumiIcons.Person)
 
 @Composable
-internal fun StudioHome(
-    controller: SceneController, state: UiState, enter: () -> Unit, pick: () -> Unit,
-    open: (String) -> Unit
-) {
+internal fun StudioHome(controller: SceneController, state: UiState, nickname: String?, enter: () -> Unit,
+                        pick: () -> Unit, open: (String) -> Unit) {
+    val context = LocalContext.current
     val prefs by controller.prefs.collectAsState()
-    val haptics = LocalHapticFeedback.current
-    val active = state.models.firstOrNull { it.id == state.selectedModel } ?: state.models.firstOrNull()
-    val occupied = active != null || state.play.lanes.any { it.clips.isNotEmpty() } || state.play.scripts.isNotEmpty() ||
-        state.audioName.isNotBlank() || state.hasCameraMotion
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var studio by rememberSaveable { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
-    val sources = listOf(
+    var dialog by remember { mutableStateOf("") }
+    val settings = remember { context.getSharedPreferences("home", Context.MODE_PRIVATE) }
+    var stars by remember { mutableStateOf(settings.getStringSet("favorites", setOf("建模", "导入文件")).orEmpty().toSet()) }
+    val library = Tool("模型和动作", LumiIcons.Archive) { open("library") }
+    val add = Tool("导入文件", LumiIcons.Plus, pick)
+    val tools = listOf(
+        Tool("场景工作台", LumiIcons.PanelLeft) { studio = true },
+        Tool("建模", LumiIcons.Cube) { open("create") }, add,
+        Tool("新手教程", LumiIcons.Help) { controller.showTutorial(true) },
         Tool("角色", LumiIcons.Person) { open("cast") },
-        Tool("动作", LumiIcons.Tracks) { open("clips") },
-        Tool("音乐", LumiIcons.Music) { open("pick" + Slot.MUSIC) }
-    )
-    val scene = listOf(
+        Tool("动作与音乐", LumiIcons.Music) { open("clips") },
+        Tool("脚本与特效", LumiIcons.Code) { open("script") },
         Tool("镜头", LumiIcons.Camera) { enter(); controller.setMode(Modes.CAMERA) },
         Tool("舞台与背景", LumiIcons.Layers) { open("stage") },
         Tool("灯光与画面", LumiIcons.Sun) { open("look") },
-        Tool("脚本与特效", LumiIcons.Code) { open("script") },
         Tool("物理", LumiIcons.Wind) { open("physics") },
-        Tool("建模", LumiIcons.Cube) { open("create") }
+        Tool("导出作品", LumiIcons.Export) { open("export") },
+        Tool("AI 操作", LumiIcons.Robot) { open("mcp") }
     )
-    val files = listOf(
-        Tool("导入", LumiIcons.Plus, pick),
-        Tool("市场", LumiIcons.Globe) { open("market") },
-        Tool("资源库", LumiIcons.Folder) { open("library") },
-        Tool("新手教程", LumiIcons.Help) { controller.showTutorial(true) }
-    )
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > maxHeight
-        val narrow = maxWidth < 368.dp
-        val compact = wide && maxHeight < 668.dp
-        val rail = if (compact) 202.dp else if (wide) 188.dp else if (narrow) 138.dp else 154.dp
-        if (active == null) EmptyStage(if (expanded) rail else 0.dp)
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
-            val toolbar = Modifier.align(Alignment.TopEnd)
-            Row(toolbar.glass(25).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val button = if (narrow && !wide) 35.dp else 42.dp
-                BareIcon(LumiIcons.Search, "搜索工具和模型", size = button) { search = true }
-                BareIcon(if (prefs.darkUi) LumiIcons.Sun else LumiIcons.Moon,
-                    if (prefs.darkUi) "浅色主题" else "深色主题", size = button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    controller.updatePrefs(prefs.copy(darkUi = !prefs.darkUi))
-                }
-                BareIcon(LumiIcons.Settings, "设置", size = button) { open("settings") }
-                BareIcon(LumiIcons.Export, "导出", tint = ink.accent, size = button) { open("export") }
-            }
-            val top = if (!wide && this@BoxWithConstraints.maxWidth < 321.dp) 48.dp else 0.dp
-            Column(Modifier.align(Alignment.TopStart).padding(top = top, bottom = if (wide) 0.dp else 64.dp)
-                .animateContentSize(spring(dampingRatio = .84f, stiffness = 550f))
-                .glass(if (expanded) 22 else 24).blockTouches()) {
-                if (!expanded) BareIcon(LumiIcons.PanelLeft, "展开侧栏", size = 44.dp) { expanded = true }
-                else {
-                    Row(Modifier.width(rail).padding(start = 13.dp, top = 5.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Lumi MMD", fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.55).sp, maxLines = 1)
-                            Text(active?.name ?: if (occupied) "动画工程" else "空白场景", color = ink.muted, fontSize = 11.sp,
-                                maxLines = 1, lineHeight = 15.sp, overflow = TextOverflow.Ellipsis)
-                        }
-                        BareIcon(LumiIcons.ChevronLeft, "收起侧栏", iconSize = 16.dp) { expanded = false }
+    val occupied = state.models.isNotEmpty() || state.play.lanes.any { it.clips.isNotEmpty() } ||
+        state.play.scripts.isNotEmpty() || state.audioName.isNotBlank() || state.hasCameraMotion
+    val editor = if (occupied) "继续编辑" else "进入编辑器"
+    BackHandler(studio || tab != 0 || section != 0) {
+        when { studio -> studio = false; tab != 0 -> tab = 0; else -> section = 0 }
+    }
+    if (studio) {
+        SceneHub(controller, state, enter, pick, open) { studio = false }
+        return
+    }
+    fun website(path: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cmbh0/LumiMMD/$path")))
+        } catch (_: Exception) { controller.toast("未找到浏览器") }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(backdrop).blockTouches()
+        .windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val wide = maxWidth > maxHeight && maxWidth > 620.dp
+        val padding = if (maxWidth < 370.dp) 17.dp else 21.dp
+        val body = Modifier.align(Alignment.TopCenter).widthIn(max = if (wide) 900.dp else 590.dp).fillMaxSize()
+        key(tab, section) {
+            Column(body.padding(bottom = if (wide) 75.dp else 82.dp).verticalScroll(rememberScrollState()).padding(horizontal = padding)
+                .padding(top = if (wide) 10.dp else 28.dp, bottom = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == 2) BareIcon(LumiIcons.Paperclip, "导入附件", Modifier.glass(24), size = 44.dp, iconSize = 22.dp, onClick = pick)
+                    else BareIcon(LumiIcons.Search, "搜索工具和模型", Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { search = true }
+                    if (wide) {
+                        Text(nav[tab].first, Modifier.padding(horizontal = 16.dp), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        if (tab == 0) Box(Modifier.weight(1f).padding(end = 16.dp)) { FilterStrip(section) { section = it } }
+                        else Spacer(Modifier.weight(1f))
+                    } else Spacer(Modifier.weight(1f))
+                    when (tab) {
+                        0 -> BareIcon(LumiIcons.Heart, "常用工具", Modifier.glass(24), size = 44.dp, iconSize = 24.dp,
+                            tint = if (section == 2) Active else ink.text) { section = if (section == 2) 0 else 2 }
+                        1 -> SolidButton("管理", Modifier.height(42.dp), fill = Blue, content = Color.White) { open("library") }
+                        else -> BareIcon(if (prefs.darkUi) LumiIcons.Sun else LumiIcons.Moon, if (prefs.darkUi) "浅色主题" else "深色主题",
+                            Modifier.glass(24), size = 44.dp, iconSize = 21.dp) { controller.updatePrefs(prefs.copy(darkUi = !prefs.darkUi)) }
                     }
-                    Column(Modifier.width(rail).verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 6.dp)) {
-                        Hairline()
-                        sources.forEachIndexed { index, tool ->
-                            ToolLine(tool, plus = true, compact = compact)
-                            when (index) {
-                                0 -> state.models.forEach { model ->
-                                    ToolLine(Tool(model.name, LumiIcons.Cube) {
-                                        controller.selectModel(model.id)
-                                        open("cast/m" + model.id)
-                                    }, sub = true)
+                }
+                if (!wide) Text(nav[tab].first, Modifier.padding(top = 12.dp), fontSize = 33.sp,
+                    fontWeight = FontWeight.Bold, lineHeight = 41.sp, letterSpacing = (-.5).sp)
+                val subtitle = when (tab) {
+                    1 -> "Lumi MMD"
+                    2 -> "Component Settings"
+                    else -> listOf("3 Categories", "3 Messages", "${stars.size} Favorites", "Studio Tools")[section]
+                }
+                if (!wide) Text(subtitle, Modifier.padding(top = 3.dp, bottom = 9.dp), color = ink.muted, fontSize = 15.sp)
+                when (tab) {
+                    0 -> {
+                        if (!wide) FilterStrip(section) { section = it }
+                        Spacer(Modifier.height(if (wide) 9.dp else 21.dp))
+                        when (section) {
+                            0 -> {
+                                val online = @Composable {
+                                    HomeCard("联网版", "在线浏览模型、配件与场景", R.drawable.cover_market,
+                                        "模之屋", "国内版", "市场", wide) { open("market") }
                                 }
-                                1 -> active?.motionFile?.takeIf { it.isNotBlank() }?.let {
-                                    ToolLine(tool.copy(name = File(it).name), sub = true)
+                                val local = @Composable {
+                                    HomeCard("本地版本", "本地离线使用，无需联网", R.drawable.cover_local,
+                                        state.models.firstOrNull()?.name ?: "Lumi MMD", BuildConfig.VERSION_NAME, editor, wide, enter)
                                 }
-                                2 -> if (state.audioName.isNotBlank()) ToolLine(tool.copy(name = state.audioName), sub = true)
+                                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    Column(Modifier.weight(1f)) { online() }
+                                    Column(Modifier.weight(1f)) { local() }
+                                } else { online(); Spacer(Modifier.height(16.dp)); local() }
+                                Spacer(Modifier.height(16.dp))
+                                HomeHeading("创作工具", "打开工作台，或从零开始建模")
+                                Group(tools.take(4))
+                            }
+                            1 -> News()
+                            else -> {
+                                val rows = if (section == 2) tools.filter { it.name in stars } else tools
+                                if (section == 2 && rows.isEmpty()) {
+                                    Text("在「创作」中点星标，把常用工具放到这里。", color = ink.muted)
+                                    TextButton({ section = 3 }) { Text("选择工具") }
+                                } else Group(rows, stars) { name ->
+                                    stars = if (name in stars) stars - name else stars + name
+                                    settings.edit().putStringSet("favorites", stars).apply()
+                                }
                             }
                         }
-                        if (compact) {
-                            Shortcuts(scene, listOf("镜头", "舞台", "灯光", "脚本", "物理", "建模"))
-                            Shortcuts(files, files.map { it.name })
-                        } else {
-                            GroupLabel("场景")
-                            scene.forEach { ToolLine(it) }
-                            GroupLabel("资源")
-                            files.forEach { ToolLine(it) }
+                    }
+                    1 -> LibraryHome(controller, library, add, open)
+                    2 -> {
+                        Row(Modifier.fillMaxWidth().clip(GroupShape).background(card).clickable { open("market") }
+                            .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(62)
+                            Column(Modifier.padding(start = 14.dp)) {
+                                Text(nickname ?: "Lumi MMD", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (nickname == null) "模之屋账号与登录凭证" else "模之屋国内版 · 账号管理",
+                                    Modifier.padding(top = 5.dp), color = ink.muted, fontSize = 13.sp)
+                            }
                         }
+                        ShelfLabel("程序设置")
+                        Group(listOf(
+                            Tool("系统信息", LumiIcons.Info) { dialog = "系统信息" },
+                            Tool("辅助设置", LumiIcons.Settings) { open("settings") },
+                            Tool("作品导出", LumiIcons.Export) { open("export") },
+                            Tool("应用更新", LumiIcons.Reset) { website("releases/latest") },
+                            Tool("关于与支持", LumiIcons.Help) { dialog = "关于与支持" }
+                        ))
+                        ShelfLabel("主题设置")
+                        Group(listOf(Tool("外观", LumiIcons.Palette) { dialog = "外观" }))
                     }
                 }
             }
-            Column(Modifier.align(Alignment.BottomEnd).padding(start = if (wide && expanded) rail + 12.dp else 0.dp)
-                .fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.glass().clickable(onClick = enter).padding(start = 17.dp, end = 12.dp).height(44.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (occupied) "继续编辑" else "进入编辑器", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Icon(LumiIcons.ChevronRight, null, Modifier.padding(start = 6.dp).size(16.dp))
+        }
+        BottomTabs(tab, Modifier.align(Alignment.BottomCenter).padding(horizontal = padding, vertical = if (wide) 7.dp else 12.dp)) {
+            if (it == 0 && tab == 0) section = 0
+            tab = it
+        }
+    }
+    if (dialog.isNotEmpty()) LumiDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
+        text = {
+            when (dialog) {
+                "外观" -> SwitchRow("深色界面", prefs.darkUi) { controller.updatePrefs(prefs.copy(darkUi = it)) }
+                "系统信息" -> Text("Lumi MMD  ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}\n${Build.MANUFACTURER}  ${Build.MODEL}")
+                else -> Column {
+                    Text("Lumi MMD  ${BuildConfig.VERSION_NAME}\n原生 MMD 编辑器 · OpenGL ES 3.0")
+                    TextButton({ website("issues") }) { Text("反馈问题") }
+                    TextButton({ controller.showTutorial(true); dialog = "" }) { Text("查看教程") }
                 }
-                Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 510.dp).fillMaxWidth().glass(26)
-                    .padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val play by controller.playback.collectAsState()
-                    BareIcon(if (play.playing) LumiIcons.Pause else LumiIcons.Play, if (play.playing) "暂停" else "播放",
-                        size = 44.dp, iconSize = 20.dp, enabled = occupied) { controller.togglePlay() }
-                    Text(formatTime(play.frame), fontSize = 12.sp, fontFamily = Mono)
-                    Scrubber(controller, play, Modifier.weight(1f).padding(horizontal = 8.dp))
-                    Text(formatTime(play.maxFrame.toFloat()), fontSize = 12.sp, color = ink.muted, fontFamily = Mono)
-                    BareIcon(LumiIcons.Loop, "循环播放", tint = if (state.loop) ink.accent else ink.muted) { controller.setLoop(!state.loop) }
-                    BareIcon(LumiIcons.Timeline, "打开轨道") { enter(); controller.setMode(Modes.CLIPS) }
+            }
+        }, confirmButton = { TextButton({ dialog = "" }) { Text("完成") } })
+    if (search) ToolSearch(controller, tools + library + listOf(
+        Tool("模之屋市场", LumiIcons.Globe) { open("market") },
+        Tool("设置", LumiIcons.Settings) { open("settings") }
+    ), enter) { search = false }
+}
+
+@Composable
+private fun Avatar(size: Int) {
+    Image(painterResource(R.drawable.portrait), null, Modifier.size(size.dp).clip(RoundedCornerShape((size * .31f).dp)))
+}
+
+@Composable
+private fun FilterStrip(index: Int, choose: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        filters.forEachIndexed { i, (title, icon) ->
+            val active = i == index
+            val width by animateFloatAsState(if (active) 1.56f else 1f, spring(stiffness = 500f), label = "栏目")
+            val tint = if (active) Color.White else ink.muted
+            Row(Modifier.weight(width).height(44.dp).clip(CircleShape)
+                .background(if (active) Blue else card.copy(.48f)).clickable(role = Role.Tab) { choose(i) }
+                .semantics { selected = active }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, if (active) null else title, Modifier.size(21.dp), tint = tint)
+                if (active) Text(title, Modifier.padding(start = 6.dp), color = tint, fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomTabs(current: Int, modifier: Modifier, select: (Int) -> Unit) {
+    BoxWithConstraints(modifier.widthIn(max = 535.dp).fillMaxWidth().height(63.dp)
+        .shadow(6.dp, CircleShape, ambientColor = Color(0x55111122), spotColor = Color(0x44111122)).background(card.copy(.93f))
+        .border(1.dp, Color.White.copy(.5f), CircleShape).padding(4.dp)) {
+        val progress by animateFloatAsState(current.toFloat(), spring(dampingRatio = .76f, stiffness = 530f), label = "页签")
+        val width = maxWidth / 3
+        Box(Modifier.offset(x = width * progress).width(width).fillMaxHeight().clip(CircleShape).background(ink.text.copy(.085f)))
+        Row {
+            nav.forEachIndexed { index, (title, symbol) ->
+                val tint = if (current == index) Active else ink.text
+                Column(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(role = Role.Tab) { select(index) }
+                    .semantics { selected = current == index }, horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Icon(symbol, null, Modifier.size(21.dp), tint = tint)
+                    Text(title, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
         }
-        if (search) ToolSearch(controller, sources + scene + files + listOf(
-            Tool("设置", LumiIcons.Settings) { open("settings") }, Tool("导出", LumiIcons.Export) { open("export") }
-        ), enter) { search = false }
     }
 }
 
 @Composable
-private fun GroupLabel(label: String) {
-    Text(label, Modifier.padding(start = 7.dp, top = 10.dp, bottom = 3.dp), fontSize = 11.sp, lineHeight = 16.sp,
-        letterSpacing = 1.5.sp, fontWeight = FontWeight.Medium, color = ink.muted)
+private fun HomeHeading(title: String, description: String) {
+    Text(title, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+    Text(description, Modifier.padding(top = 3.dp, bottom = 11.dp), fontSize = 15.sp, color = ink.muted)
 }
 
 @Composable
-private fun Shortcuts(tools: List<Tool>, labels: List<String>) {
-    Hairline(Modifier.padding(vertical = 4.dp))
-    for (i in tools.indices step 2) Row {
-        for (index in i..i+1) Box(Modifier.weight(1f)) {
-            ToolLine(tools[index].copy(name = labels[index]), compact = true)
+private fun HomeCard(title: String, description: String, cover: Int, name: String, version: String,
+                     action: String, wide: Boolean, onClick: () -> Unit) {
+    if (wide) Text(title, Modifier.padding(bottom = 6.dp), fontSize = 19.sp, fontWeight = FontWeight.Medium)
+    else HomeHeading(title, description)
+    val painter = painterResource(cover)
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(if (wide) 2.05f else 1.8f).clip(RoundedCornerShape(23.dp))
+        .background(card).clickable(onClick = onClick)) {
+        val w = maxWidth
+        val h = maxHeight
+        val foot = (h * .31f).coerceIn(58.dp, 75.dp)
+        Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(foot).clip(RoundedCornerShape(22.dp))
+            .border(.8.dp, Color.White.copy(.50f), RoundedCornerShape(22.dp))) {
+            Image(painter, null, Modifier.align(Alignment.BottomCenter).requiredSize(w, h)
+                .offset(y = -(h - foot) / 2).blur(16.dp), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            val opacity = if (Build.VERSION.SDK_INT >= 31) .70f else .89f
+            Row(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(card.copy(opacity), card.copy(opacity - .13f), card.copy(opacity))))
+                .padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(43)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(version, fontSize = 13.sp, color = ink.muted, lineHeight = 18.sp)
+                }
+                Text(action, Modifier.clip(CircleShape).background(card).padding(horizontal = 14.dp, vertical = 9.dp),
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-private fun ToolLine(tool: Tool, plus: Boolean = false, sub: Boolean = false, compact: Boolean = false) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = tool.run)
-        .height(if (sub) 33.dp else if (compact) 36.dp else 40.dp).padding(start = if (sub) 16.dp else 7.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(tool.icon, null, Modifier.size(if (sub) 13.dp else 17.dp), tint = ink.muted)
-        Text(tool.name, Modifier.weight(1f).padding(start = if (compact) 5.dp else 9.dp), fontSize = if (sub || compact) 12.sp else 13.sp,
-            fontWeight = if (plus) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (plus) Icon(LumiIcons.Plus, null, Modifier.size(16.dp), tint = ink.muted)
+private fun ShelfLabel(name: String) {
+    Text(name, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 7.dp), color = ink.muted,
+        fontSize = 15.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun Group(rows: List<Tool>, favorites: Set<String>? = null, toggle: (String) -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().clip(GroupShape).background(card)) {
+        rows.forEachIndexed { i, row ->
+            if (i > 0) Hairline(Modifier.padding(start = 52.dp, end = 16.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).clickable(onClick = row.run)
+                .padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(row.icon, null, Modifier.size(21.dp), tint = ink.muted)
+                Text(row.name, Modifier.weight(1f).padding(horizontal = 13.dp), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                if (favorites != null) BareIcon(LumiIcons.Star, if (row.name in favorites) "移除常用" else "设为常用",
+                    tint = if (row.name in favorites) Active else ink.faint) { toggle(row.name) }
+                else Icon(LumiIcons.ChevronRight, null, Modifier.padding(end = 5.dp).size(17.dp), tint = ink.muted)
+            }
+        }
     }
 }
 
 @Composable
-private fun ToolSearch(controller: SceneController, tools: List<Tool>, enter: () -> Unit, close: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val revision by controller.libraryVersion.collectAsState()
-    val recent by produceState(emptyList<LibraryItem>(), revision) {
-        value = withContext(Dispatchers.IO) {
-            controller.library.scan().filter { it.type == LibraryItem.TYPE_MMD_MODEL || it.type == LibraryItem.TYPE_OTHER_MODEL }
-                .map { it to File(it.path).lastModified() }.sortedByDescending { it.second }.map { it.first }
-        }
-    }
-    BackHandler(onBack = close)
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(.24f)).clickable(onClick = close)
-        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(14.dp)) {
-        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 470.dp).fillMaxWidth().glass(25, true)
-            .blockTouches().padding(12.dp)) {
+private fun News() {
+    val articles = listOf(
+        Triple("登录与凭证", "手动保存模之屋登录态", "在官网完成登录后，点「保存登录凭证」。如果已自动回到市场，可以点昵称旁的「保存凭证」。退出登录会清除本机记录。"),
+        Triple("模型市场", "下载与配布条件", "单文件可以直接下载并导入。若作者要求关注、点赞、收藏或投币，详情页会显示操作按钮。投币前请核对金额。"),
+        Triple("工作台", "新的创作入口", "从「本地版本」打开编辑器。点「创作」查看全部工具，点星标即可加入常用。原场景侧栏保留在「场景工作台」中。")
+    )
+    var expanded by rememberSaveable { mutableIntStateOf(0) }
+    for ((i, article) in articles.withIndex()) {
+        val active = i == expanded
+        Column(Modifier.fillMaxWidth().padding(bottom = 9.dp).clip(RoundedCornerShape(18.dp))
+            .background(if (active) Color(0xFF2C61BC) else Color.Transparent)
+            .clickable { expanded = if (active) -1 else i }.padding(15.dp)) {
+            val color = if (active) Color.White else ink.text
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { FilterInput(query, "搜索工具和模型") { query = it } }
-                BareIcon(LumiIcons.Close, "关闭搜索", onClick = close)
+                Text(article.first, Modifier.weight(1f), color = color, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("v" + BuildConfig.VERSION_NAME, color = color.copy(.8f), fontSize = 14.sp)
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                val models = recent.filter { it.name.contains(query, true) }.take(8)
-                if (models.isNotEmpty()) GroupLabel("最近导入")
-                for (item in models) ToolLine(Tool(item.name, LumiIcons.Mesh) {
-                    close(); enter(); controller.useLibraryFile(item.path, item.type)
-                })
-                val matches = tools.filter { it.name.contains(query, true) }
-                if (matches.isNotEmpty()) GroupLabel("工具")
-                for (tool in matches) ToolLine(tool.copy(run = { close(); tool.run() }))
-                if (matches.isEmpty() && models.isEmpty()) GroupLabel("未找到匹配项")
-            }
+            Text(article.second, Modifier.padding(vertical = 6.dp), color = color, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            Text(article.third, color = color.copy(.83f), fontSize = 14.sp, lineHeight = 21.sp,
+                maxLines = if (active) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+private fun LibraryHome(controller: SceneController, library: Tool, add: Tool, open: (String) -> Unit) {
+    val version by controller.libraryVersion.collectAsState()
+    val bytes by produceState<Long?>(null, version) { value = withContext(Dispatchers.IO) { controller.library.totalBytes() } }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var copying by remember { mutableStateOf(false) }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            copying = true
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = controller.library.root.canonicalFile
+                    ZipOutputStream(requireNotNull(context.contentResolver.openOutputStream(uri)).buffered()).use { zip ->
+                        for (file in root.walkTopDown().filter { it.isFile && it.canonicalFile.startsWith(root) }) {
+                            zip.putNextEntry(ZipEntry(file.relativeTo(root).invariantSeparatorsPath))
+                            file.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                }.isSuccess
+            }
+            copying = false
+            controller.toast(if (ok) "已导出资源库 ZIP" else "备份失败，请检查存储空间")
+        }
+    }
+    Group(listOf(Tool("辅助设置", LumiIcons.Settings) { open("settings") }, library))
+    ShelfLabel("辅助资源")
+    Group(listOf(
+        Tool("脚本与特效", LumiIcons.Code) { open("script") },
+        Tool("存储管理" + (bytes?.let { "   " + formatSize(it) } ?: ""), LumiIcons.Folder) { open("library") },
+        add,
+        Tool(if (copying) "正在备份资源库…" else "备份资源库", LumiIcons.Save) {
+            if (!copying) {
+                if (bytes == 0L) controller.toast("资源库为空")
+                else try { backup.launch("LumiMMD-library.zip") } catch (_: Exception) { controller.toast("无法打开系统文件选择器") }
+            }
+        }
+    ))
+    ShelfLabel("其他")
+    Group(listOf(Tool("模型市场", LumiIcons.Globe) { open("market") }))
 }

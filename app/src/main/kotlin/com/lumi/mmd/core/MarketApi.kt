@@ -21,10 +21,26 @@ internal data class Work(
 internal data class Catalog(val works: List<Work>, val lastPage: Int, val total: Int)
 internal data class WorkInfo(
     val work: Work, val description: String, val pictures: List<String>, val permissions: String,
-    val requirements: String, val downloadable: Boolean, val locked: Boolean
+    val requirements: String, val downloadable: Boolean, val locked: Boolean,
+    val authorId: String = "", val required: Set<Support> = emptySet(), val completed: Set<Support> = emptySet(),
+    val unavailable: String = ""
 )
 internal class Distribution(val link: String, val name: String)
-internal class MarketError(val notice: String, val expired: Boolean = false) : Exception(notice)
+internal enum class Support(val label: String, val rule: String, val status: String) {
+    FOLLOW("关注作者", "follow_length", "follow_ship_status"),
+    LIKE("点赞", "like_status", "like_status"),
+    COLLECT("收藏", "collect_status", "collect_status"),
+    POINT("投币", "point_status", "give_point_status");
+
+    fun mentioned(text: String) = when (this) {
+        FOLLOW -> "关注" in text || "follow" in text
+        LIKE -> "赞" in text || "like" in text
+        COLLECT -> "收藏" in text || "collect" in text
+        POINT -> "投币" in text || "积分" in text || "point" in text
+    }
+}
+internal class MarketError(val notice: String, val expired: Boolean = false,
+                           val missing: List<String> = emptyList()) : Exception(notice)
 
 internal class MarketAccount(val session: MarketSession, val nickname: String)
 
@@ -33,11 +49,20 @@ internal interface MarketApi {
     fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?): Catalog
     fun detail(id: String, session: MarketSession?): WorkInfo
     fun files(id: String, password: String, session: MarketSession): List<Distribution>
+    fun pointOptions(item: WorkInfo, session: MarketSession): List<Int>
+    fun support(item: WorkInfo, action: Support, amount: Int, session: MarketSession)
 }
 
-// Only WebView's private cookie store persists login state. Never place credentials in
+// Never place credentials in
 // a navigation route, saved state, log, download URL or image request.
 internal class MarketSession private constructor(val uid: String, private val token: String) {
+    fun seal(cipher: javax.crypto.Cipher): ByteArray {
+        val bytes = "$uid\n$token".toByteArray()
+        return try { cipher.doFinal(bytes) } finally { bytes.fill(0) }
+    }
+
+    fun sameAs(other: MarketSession?) = other != null && uid == other.uid && token == other.token
+
     fun authorize(request: HttpsURLConnection) {
         check(MarketDownload.allowed(request.url) && request.url.host == "api.aplaybox.com" && !request.instanceFollowRedirects)
         request.setRequestProperty("Authorization", "Bearer $token")
@@ -45,7 +70,21 @@ internal class MarketSession private constructor(val uid: String, private val to
     }
 
     companion object {
-        fun read(): MarketSession? = parse(CookieManager.getInstance().getCookie(MarketDownload.HOME))
+        fun unseal(cipher: javax.crypto.Cipher, record: ByteArray): MarketSession {
+            val bytes = cipher.doFinal(record, 12, record.size - 12)
+            return try {
+                val values = bytes.toString(Charsets.UTF_8).split('\n')
+                require(values.size == 2)
+                MarketSession(values[0], values[1])
+            } finally { bytes.fill(0) }
+        }
+
+        fun read(): MarketSession? {
+            val store = CookieManager.getInstance()
+            // Some WebView versions scope the domain cookies to the login path.
+            return listOf(MarketDownload.HOME, MarketDownload.HOME + "login", "https://api.aplaybox.com/")
+                .firstNotNullOfOrNull { parse(store.getCookie(it)) }
+        }
 
         internal fun parse(cookies: String?): MarketSession? {
             val fields = cookies?.split(';')?.associate {
@@ -97,7 +136,10 @@ internal object PlayBox : MarketApi {
             connection.setRequestProperty("Referer", MarketDownload.HOME)
             connection.setRequestProperty("Origin", MarketDownload.HOME.trimEnd('/'))
             session?.authorize(connection)
-            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            val payload = body.toString().toByteArray()
+            // Avoid a transparent second POST if the connection drops during a paid action.
+            connection.setFixedLengthStreamingMode(payload.size)
+            connection.outputStream.use { it.write(payload) }
             when (connection.responseCode) {
                 401 -> throw MarketError("登录已失效，请重新登录", true)
                 429 -> throw MarketError("请求过于频繁，请稍后再试")
@@ -111,14 +153,28 @@ internal object PlayBox : MarketApi {
 
     internal fun result(response: JSONObject): JSONObject {
         val data = response.getJSONObject("data")
-        if (data.optInt("status") != 1) throw MarketError(data.optString("message").take(160).ifBlank { "请求未获批准" })
-        return data.getJSONObject("result")
+        val result = data.optJSONObject("result") ?: JSONObject()
+        if (data.optInt("status") != 1) {
+            checkConditions(result)
+            throw MarketError(data.optString("message").take(160).ifBlank { "请求未获批准" })
+        }
+        return result
     }
 
     override fun verify(session: MarketSession): MarketAccount {
         // Use the same authenticated profile endpoint as the site's navigation bar.
-        val profile = post("user/getMyBasicInfoLess", JSONObject(), session).getJSONObject("data")
-        return account(profile, session)
+        val profile = try {
+            post("user/getMyBasicInfoLess", JSONObject(), session).optJSONObject("data")
+        } catch (e: MarketError) {
+            if (e.expired) throw e
+            null
+        }
+        if (profile != null && !profile.isNull("nick_name")) return account(profile, session)
+        // A missing nickname is not proof of logout. Ask the site's identity endpoint.
+        val identity = post("user/checkUserUidToken", JSONObject().put("user_uid", session.uid), session)
+            .getJSONObject("data")
+        if (identity.optInt("is_myself", -1) == 1) return MarketAccount(session, "已登录")
+        throw MarketError("未能核实当前账号，请重试")
     }
 
     internal fun account(profile: JSONObject, session: MarketSession): MarketAccount {
@@ -159,18 +215,54 @@ internal object PlayBox : MarketApi {
             when (data.optInt("allow_$field", -1)) { 1 -> "允许$label"; 0 -> "禁止$label"; else -> null }
         }
         val rules = data.optJSONObject("work_download_rules") ?: JSONObject()
+        val needed = Support.values().filter {
+            if (it == Support.FOLLOW) rules.optInt(it.rule, -1) >= 0 else rules.optInt(it.rule) > 0
+        }.toSet()
+        val completed = Support.values().filter { data.optInt(it.status) > 0 }.toSet()
         val requirements = buildList {
-            if (rules.optInt("follow_length", -1) >= 0) add("关注作者")
-            if (rules.optInt("like_status") > 0) add("点赞")
-            if (rules.optInt("collect_status") > 0) add("收藏")
-            if (rules.optInt("point_status") > 0) add("积分")
-            if (rules.optInt("user_rank") > 0) add("等级要求")
-            if (rules.optInt("work_count") > 0) add("作品数量要求")
+            for (action in needed) {
+                val days = rules.optInt("follow_length")
+                add(if (action == Support.FOLLOW && days > 0) "关注作者满 $days 天" else action.label)
+            }
+            if (rules.optInt("user_rank") > 0) add("等级达到 " + rules.optInt("user_rank"))
+            if (rules.optInt("work_count") > 0) add("发布作品数达到 " + rules.optInt("work_count"))
         }
         return WorkInfo(item, data.optString("introduction"), (listOf(item.cover) +
             List(photos.length()) { photos.optString(it) }).filter { it.startsWith("https://") }.distinct().take(15),
             permissions.joinToString("  ·  "), requirements.joinToString("、"),
-            data.optInt("download_permission") == 1, data.optInt("download_password_on") == 1)
+            data.optInt("download_permission") == 1, data.optInt("download_password_on") == 1,
+            data.optString("user_uid"), needed, completed,
+            if (data.optInt("download_permission") == 1) "" else when (data.optInt("download_type")) {
+                2 -> "请联系作者获取配布文件"
+                3 -> "作者未提供下载"
+                4 -> "限时配布已结束"
+                else -> ""
+            })
+    }
+
+    private fun workBody(item: WorkInfo) = JSONObject().put("work_uuid", item.work.id).put("work_type_id", 1)
+
+    override fun pointOptions(item: WorkInfo, session: MarketSession): List<Int> {
+        val choices = post("work/getGiveWorkPointSelection", workBody(item), session)
+            .getJSONObject("data").getJSONArray("point")
+        return List(choices.length()) { choices.optInt(it) }.filter { it > 0 }.distinct()
+            .ifEmpty { throw MarketError("暂时没有可选的投币数量") }
+    }
+
+    override fun support(item: WorkInfo, action: Support, amount: Int, session: MarketSession) {
+        require(action !in item.completed)
+        when (action) {
+            Support.FOLLOW -> {
+                require(item.authorId.isNotBlank() && item.authorId != session.uid)
+                post("user/followUser", JSONObject().put("target_user_uid", item.authorId), session)
+            }
+            Support.LIKE -> post("work/likeWork", workBody(item), session)
+            Support.COLLECT -> post("work/collectWork", workBody(item), session)
+            Support.POINT -> {
+                require(amount > 0)
+                post("work/givePointToWork", workBody(item).put("point", amount), session)
+            }
+        }
     }
 
     override fun files(id: String, password: String, session: MarketSession): List<Distribution> {
@@ -181,9 +273,18 @@ internal object PlayBox : MarketApi {
         return parseFiles(post("work/downloadWorkNewV2", body, session))
     }
 
+    private fun checkConditions(result: JSONObject) {
+        val missing = result.optJSONArray("work_download_rules_required") ?: JSONArray()
+        if (missing.length() > 0) {
+            val explanations = List(missing.length()) { i ->
+                missing.optJSONObject(i)?.optString("message") ?: missing.optString(i)
+            }.map { it.trim().take(220) }.filter { it.isNotEmpty() }
+            throw MarketError("还需满足以下配布条件", missing = explanations)
+        }
+    }
+
     internal fun parseFiles(result: JSONObject): List<Distribution> {
-        if ((result.optJSONArray("work_download_rules_required")?.length() ?: 0) > 0)
-            throw MarketError("尚未满足配布条件，请查看作者说明并在官网完成要求")
+        checkConditions(result)
         val files = result.optJSONArray("data") ?: throw MarketError("暂无可下载文件")
         if (files.length() == 0) throw MarketError("暂无可下载文件")
         return List(files.length()) { index ->

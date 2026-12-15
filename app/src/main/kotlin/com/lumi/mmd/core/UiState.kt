@@ -314,7 +314,7 @@ data class RenderPrefs(
     val showFps: Boolean = true,
     val stageLight: Boolean = true,
     /** 编辑面板用深色。 */
-    val darkUi: Boolean = true,
+    val darkUi: Boolean = false,
 )
 
 /** 背景预设：上、下两种颜色。 */

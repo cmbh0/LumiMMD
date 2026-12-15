@@ -166,6 +166,8 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
     val modelChoice by controller.modelChoice.collectAsState()
     /** 菜单卡片停在哪一层：null = 没打开，"" = 第一层。 */
     var route by remember { mutableStateOf<String?>(null) }
+    var marketName by remember { mutableStateOf<String?>(null) }
+    val homeState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var home by rememberSaveable { mutableStateOf(true) }
     var hideUi by remember { mutableStateOf(false) }
     LaunchedEffect(incoming) {
@@ -254,7 +256,7 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Keep background controls out of hit testing and accessibility while browsing.
             if (route == "market") {
-                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller, onImport = { home = false }) { route = null } }
+                InkTheme(if (prefs.darkUi) BenchInk else PaperInk) { Market(controller, onImport = { home = false }, onIdentity = { marketName = it }) { route = null } }
                 return@BoxWithConstraints
             }
             val wide = maxWidth > maxHeight
@@ -263,9 +265,11 @@ fun MainScreen(controller: SceneController, glView: View, incoming: Int = 0) {
             val sceneInk = if (SceneTone.light) SceneInkDay else SceneInk
             when {
                 home -> InkTheme(if (prefs.darkUi) BenchInk else PaperInk) {
-                    StudioHome(controller, state, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
-                        if (it != "market" && it != "settings") home = false
-                        route = it
+                    homeState.SaveableStateProvider("home") {
+                        StudioHome(controller, state, marketName, enter = { home = false }, pick = { pick(Slot.AUTO, -1) }) {
+                            if (it != "market" && it != "settings") home = false
+                            route = it
+                        }
                     }
                 }
                 hideUi -> InkTheme(sceneInk) {

@@ -12,7 +12,8 @@ import org.robolectric.annotation.Config
 import javax.net.ssl.HttpsURLConnection
 import java.net.URL
 
-internal object MarketFixture : MarketApi {
+internal class MarketFixture : MarketApi {
+    val pointRequests = java.util.concurrent.CopyOnWriteArrayList<Int>()
     override fun verify(session: MarketSession): MarketAccount = when (session.uid) {
         "expired" -> throw MarketError("登录失效", true)
         "offline" -> throw java.io.IOException()
@@ -21,13 +22,43 @@ internal object MarketFixture : MarketApi {
     override fun catalog(group: Department, keyword: String, sort: Int, page: Int, mmdOnly: Boolean, session: MarketSession?) =
         Catalog(listOf(Work("$page", group.title + "样例 $page", "测试作者", "", 1, "")), 2, 2)
     override fun detail(id: String, session: MarketSession?) = WorkInfo(Work(id, "样例", "测试作者", "", 1, ""), "测试说明",
-        emptyList(), "禁止商用", "", downloadable = true, locked = false)
-    override fun files(id: String, password: String, session: MarketSession): List<Distribution> = error("未登录不得请求下载")
+        emptyList(), "禁止商用", "", downloadable = true, locked = false, authorId = "artist",
+        required = Support.values().toSet())
+    override fun pointOptions(item: WorkInfo, session: MarketSession) = listOf(1, 2)
+    override fun support(item: WorkInfo, action: Support, amount: Int, session: MarketSession) {
+        if (action == Support.POINT) pointRequests.add(amount)
+    }
+    override fun files(id: String, password: String, session: MarketSession): List<Distribution> =
+        throw MarketError("需要支持作者", missing = listOf("请关注作者后下载", "点赞、收藏、投币"))
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MarketApiTest {
+    @Test fun encryptedSessionIsBoundToItsKey() {
+        val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val session = MarketSession.parse("user_uuid_cookie=demo; access_token_cookie=privatevalue")!!
+        val bytes = MarketVault.encode(session, key)
+        assertTrue(session.sameAs(MarketVault.decode(bytes, key)))
+        assertFalse(String(bytes).contains("privatevalue"))
+        bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+        assertTrue(runCatching { MarketVault.decode(bytes, key) }.isFailure)
+    }
+
+    @Test fun preservesUnmetConditionsAndAccountStatus() {
+        val info = PlayBox.parseDetail(JSONObject("""{"work_uuid":"id","work_name":"test",
+            "user_uid":"123","follow_ship_status":2,"like_status":1,
+            "work_download_rules":{"like_status":1,"collect_status":1,"point_status":1,"follow_length":3}}"""))
+        assertEquals(Support.values().toSet(), info.required)
+        assertEquals(setOf(Support.LIKE, Support.FOLLOW), info.completed)
+        assertTrue("满 3 天" in info.requirements)
+        val failure = runCatching { PlayBox.parseFiles(JSONObject("""{"work_download_rules_required":["请先收藏","等级不足"]}""")) }
+        assertEquals(listOf("请先收藏", "等级不足"), (failure.exceptionOrNull() as MarketError).missing)
+        val denied = runCatching { PlayBox.result(JSONObject("""{"data":{"status":0,"result":{
+            "work_download_rules_required":[{"message":"请先点赞"}]}}}""")) }
+        assertEquals(listOf("请先点赞"), (denied.exceptionOrNull() as MarketError).missing)
+    }
+
     @Test fun domesticCookiePairIsAtomic() {
         val pair = "access_token_cookie=abc%3D%3D; user_uuid_cookie=mainland"
         assertEquals("mainland", MarketSession.parse("user_uuid=old; access_token=old; $pair")!!.uid)
@@ -98,6 +129,8 @@ class MarketApiTest {
             "allow_modify":1,"work_download_rules":{"like_status":1,"follow_length":-1}}"""))
         assertTrue(info.locked)
         assertFalse(info.downloadable)
+        assertEquals("限时配布已结束", PlayBox.parseDetail(JSONObject("""{"work_uuid":"expired","work_name":"舞台",
+            "download_type":4,"download_permission":0}""")).unavailable)
         assertEquals("禁止商用  ·  允许修改", info.permissions)
         assertEquals("点赞", info.requirements)
         assertTrue(runCatching { PlayBox.result(JSONObject("""{"data":{"status":0}}""")) }.exceptionOrNull() is MarketError)
