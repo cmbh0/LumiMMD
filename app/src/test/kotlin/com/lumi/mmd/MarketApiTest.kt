@@ -13,6 +13,7 @@ import javax.net.ssl.HttpsURLConnection
 import java.net.URL
 
 internal class MarketFixture : MarketApi {
+    var angles = emptyList<String>()
     override fun author(uid: String, session: MarketSession?) = Author(uid,"作者 "+uid,"","个人简介")
     override fun shelf(uid: String, section: Shelf, page: Int, keyword: String, session: MarketSession?) =
         if (section == Shelf.FOLLOWING) ShelfPage(listOf(author("artist",session)),emptyList(),1)
@@ -28,7 +29,7 @@ internal class MarketFixture : MarketApi {
         Catalog(listOf(Work("$page", group.title + "样例 $page", "测试作者", "", 1, "")), 2, 2)
     override fun detail(id: String, session: MarketSession?) = WorkInfo(Work(id, "样例", "测试作者", "", 1, ""), "测试说明",
         emptyList(), "禁止商用", "", downloadable = true, locked = false, authorId = "artist",
-        required = Support.values().toSet())
+        required = Support.values().toSet(), angles = angles)
     override fun pointOptions(item: WorkInfo, session: MarketSession) = listOf(1, 2)
     override fun support(item: WorkInfo, action: Support, amount: Int, session: MarketSession) {
         if (action == Support.POINT) pointRequests.add(amount)
@@ -40,6 +41,18 @@ internal class MarketFixture : MarketApi {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MarketApiTest {
+    @Test fun turntableImages() {
+        val a = "https://oss.aplaybox.com/1.jpg"
+        val b = "https://oss.aplaybox.com/10.jpg"
+        fun parse(vararg urls: String) = PlayBox.parseDetail(JSONObject().put("work_uuid","id").put("work_name","test").put("model_images",org.json.JSONArray(urls.toList()))).angles
+        assertTrue(parse().isEmpty())
+        assertTrue(parse(a,a,"https://oss.aplaybox.com.evil/a").isEmpty())
+        assertEquals(listOf(b,a), parse(b,a,b))
+        val order = com.lumi.mmd.ui.angleOrder(45)
+        assertEquals((0..44).toList(),order.sorted())
+        assertEquals(listOf(0,22,11,33),order.take(4))
+        assertEquals(0,com.lumi.mmd.ui.nearestAngle(44,45,setOf(35,0)))
+    }
     @Test fun distinguishFollowingFansAndActivity() {
         val people = JSONObject("""{"data":[{"to_user_uid":"artist","to_user_nick_name":"作者",
             "from_user_uid":"reader","from_user_nick_name":"读者"}],"total":24}""")

@@ -364,7 +364,15 @@ private fun Detail(api: MarketApi, item: Work, group: Department, session: Marke
             }) { Text("确认投 $coins 枚") } })
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (data.pictures.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        var rotate by remember(data.work.id) { mutableStateOf(false) }
+        if (data.angles.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (rotate) "360° 角色预览" else "作品展示", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                PillButton(if (rotate) "收起预览" else "360° 预览") { rotate = !rotate }
+            }
+        }
+        if (rotate && data.angles.isNotEmpty()) Turntable(data.angles)
+        else if (data.pictures.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(data.pictures) { Cover(it, Modifier.fillParentMaxWidth(if (data.pictures.size > 1) .9f else 1f).height(268.dp), false) }
         }
         Text(data.work.title, fontSize = 21.sp, fontWeight = FontWeight.Bold)

@@ -697,6 +697,50 @@ class AppFlowTest {
         rule.onNodeWithText("登录").assertExists()
     }
 
+    // Optional integration test. Supply public image URLs from one domestic work, separated by commas.
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun livePreview() {
+        val urls = System.getenv("LUMI_PREVIEW_URLS").orEmpty().split(",")
+        org.junit.Assume.assumeTrue(urls.size >= 2)
+        tall = true
+        market.angles = urls
+        start()
+        marketCookies("preview")
+        tapText("市场")
+        waitForText("模型样例 1")
+        tapText("模型样例 1")
+        waitForText("360° 预览")
+        tapText("360° 预览")
+        waitForText("已加载 ${urls.size} / ${urls.size}", timeoutMs = 30000)
+        tapText("暂停")
+        waitForText("自动旋转")
+        shot("live_preview")
+        tapText("自动旋转")
+        waitForText("暂停")
+        tapText("收起预览")
+        waitForText("加入下载")
+    }
+
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun turntableFallback() = guarded("turntable") {
+        tall = true
+        market.angles = listOf("invalid-a", "invalid-b")
+        start()
+        marketCookies("preview")
+        tapText("市场")
+        waitForText("模型样例 1")
+        tapText("模型样例 1")
+        waitForText("360° 预览")
+        rule.onNodeWithText("预览加载失败").assertDoesNotExist()
+        tapText("360° 预览")
+        waitForText("预览加载失败")
+        tapText("重试")
+        waitForText("预览加载失败")
+        tapText("收起预览")
+        waitForText("加入下载")
+        rule.onNodeWithText("预览加载失败").assertDoesNotExist()
+    }
+
     @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
     @Test fun marketConditions() = guarded("support") {
         tall = true

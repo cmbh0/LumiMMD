@@ -12,8 +12,8 @@ android {
         applicationId = "com.lumi.mmd"
         minSdk = 24
         targetSdk = 35
-        versionCode = 16
-        versionName = "4.8.0"
+        versionCode = 17
+        versionName = "4.9.0"
     }
 
     signingConfigs {

@@ -23,7 +23,7 @@ internal data class WorkInfo(
     val work: Work, val description: String, val pictures: List<String>, val permissions: String,
     val requirements: String, val downloadable: Boolean, val locked: Boolean,
     val authorId: String = "", val required: Set<Support> = emptySet(), val completed: Set<Support> = emptySet(),
-    val unavailable: String = "", val destination: Int? = null
+    val unavailable: String = "", val destination: Int? = null, val angles: List<String> = emptyList()
 )
 internal class Distribution(val link: String, val name: String)
 internal enum class Support(val label: String, val rule: String, val status: String) {
@@ -221,6 +221,10 @@ internal object PlayBox : MarketApi {
 
     internal fun parseDetail(data: JSONObject): WorkInfo {
         val item = work(data)
+        val frames = data.optJSONArray("model_images") ?: JSONArray()
+        val angles = (0 until minOf(frames.length(), 120)).mapNotNull { i ->
+            frames.optString(i).takeIf { it.startsWith("https://oss.aplaybox.com/") }
+        }.distinct().takeIf { it.size >= 2 }.orEmpty()
         val photos = data.optJSONArray("preview_images") ?: JSONArray()
         val permissions = listOf("commercial" to "商用", "modify" to "修改", "redistribute" to "再配布").mapNotNull { (field, label) ->
             when (data.optInt("allow_$field", -1)) { 1 -> "允许$label"; 0 -> "禁止$label"; else -> null }
@@ -248,7 +252,7 @@ internal object PlayBox : MarketApi {
                 3 -> "作者未提供下载"
                 4 -> "限时配布已结束"
                 else -> ""
-            }, Department.values().find { it.id == data.optInt("work_category_id") }?.slot)
+            }, Department.values().find { it.id == data.optInt("work_category_id") }?.slot, angles)
     }
 
     override fun author(uid: String, session: MarketSession?): Author {

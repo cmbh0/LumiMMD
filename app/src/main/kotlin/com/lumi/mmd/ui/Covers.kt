@@ -30,7 +30,7 @@ private val covers = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
-private fun loadCover(link: String): Bitmap? {
+internal fun loadCover(link: String, frameCount: Int = 0): Bitmap? {
     val url = URL(link)
     require(url.protocol == "https" && url.host == "oss.aplaybox.com" && url.port in listOf(-1, 443) && url.userInfo == null)
     val conn = url.openConnection() as HttpsURLConnection
@@ -45,8 +45,14 @@ private fun loadCover(link: String): Bitmap? {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         if (opts.outWidth !in 1..32768 || opts.outHeight !in 1..32768) return null
         while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 960) opts.inSampleSize *= 2
+        if (frameCount > 0) {
+            // Keep the complete rotation within 28 MiB even if the decoder needs ARGB.
+            val budget = 28 * 1024 * 1024 / frameCount / 4
+            while ((opts.outWidth / opts.inSampleSize + 1L) * (opts.outHeight / opts.inSampleSize + 1L) > budget)
+                opts.inSampleSize *= 2
+        }
         opts.inJustDecodeBounds = false
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { covers.put(link, it) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { if (frameCount == 0) covers.put(link, it) }
     } finally { conn.disconnect() }
 }
 
