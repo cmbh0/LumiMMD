@@ -1,5 +1,7 @@
 package com.lumi.mmd.ui
 
+import com.lumi.mmd.engine.render.RenderPreset
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -178,7 +180,7 @@ fun MenuCard(
                                 if (m == null) LaunchedEffect(Unit) { back() } else ModelPhysicsPage(controller, m)
                             }
                             last == "stage" -> StageSection(controller, state, prefs, go, onPick)
-                            last == "look" -> { LightSection(controller, prefs); LookSection(controller, prefs); StyleSection(controller, state.style) }
+                            last == "look" -> { PresetSection(controller, state.style); LightSection(controller, prefs); LookSection(controller, prefs); StyleSection(controller, state.style) }
                             last == "export" -> ExportSection(controller, state)
                             last == "settings" -> SettingsSection(controller, state, prefs, go, close)
                             last.startsWith("pick") -> PickSection(controller, state, last.drop(4).toIntOrNull() ?: Slot.AUTO, back, onPick, onPickFolder)
@@ -413,8 +415,20 @@ private fun LightSection(controller: SceneController, p: RenderPrefs) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun PresetSection(controller: SceneController, style: StyleUi) {
+    SectionTitle("渲染预设")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (preset in RenderPreset.values()) {
+            Chip(preset.title, style.cel == 0 && style.preset == preset) { controller.selectPreset(preset) }
+        }
+    }
+    Note(if (style.cel > 0) "使用手动三渲二设置" else style.preset.hint)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun LookSection(controller: SceneController, p: RenderPrefs) {
-    SectionTitle("风格")
+    SectionTitle("后期预设")
     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("经典 MMD", !p.bloom && p.rim == 0f && p.vignette == 0f && p.saturation == 1f) { controller.updatePrefs(p.copy(bloom = false, exposure = 1f, saturation = 1f, rim = 0f, vignette = 0f)) }
         Chip("柔光", p.bloom && p.bloomStrength == 0.7f && p.rim == 0.25f) { controller.updatePrefs(p.copy(bloom = true, bloomStrength = 0.7f, exposure = 1.05f, saturation = 1.05f, rim = 0.25f, vignette = 0.2f)) }
@@ -439,12 +453,13 @@ private fun LookSection(controller: SceneController, p: RenderPrefs) {
 private fun StyleSection(controller: SceneController, s: StyleUi) {
     SectionTitle("三渲二（卡通渲染）")
     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("关", s.cel == 0) { controller.setCel(0) }
+        Chip("关", s.cel == 0 && s.preset == RenderPreset.STANDARD) { controller.setCel(0) }
         Chip("两级（亮 / 暗）", s.cel == 1) { controller.setCel(1) }
         Chip("三级", s.cel == 2) { controller.setCel(2) }
         Chip("四级", s.cel == 3) { controller.setCel(3) }
+        Chip("柔和分层", s.cel == 6) { controller.setCel(6) }
     }
-    Note("把光照切成几块平涂的颜色，像动画片那样。关着的时候用模型自己的 toon 贴图。")
+    Note("手动选择级数会退出材质预设。关掉后使用模型原有的 Toon 贴图。")
     SwitchRow("所有模型都描边", s.edgeAll, hint = "glTF / OBJ 这类没有描边设置的模型也画上轮廓线") { controller.setEdgeAll(it) }
     if (s.custom) ListRow("画风恢复默认", value = "清掉脚本 / AI 改过的三渲二、描边颜色、调色", valueColor = ink.muted) { controller.resetStyle() }
 }

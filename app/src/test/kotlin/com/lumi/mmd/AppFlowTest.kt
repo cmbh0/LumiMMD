@@ -1071,6 +1071,27 @@ class AppFlowTest {
         assertTrue(try { http(url, "{}"); false } catch (e: java.io.IOException) { true })
     }
 
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp-port-420dpi")
+    @Test fun materialPresetBar() = guarded("presets") {
+        tall = true
+        start()
+        enterEditor()
+        controller.loadModel(importZip().items.first { it.name == "stage.obj" }.path)
+        settle()
+        for ((label, id) in listOf("深空之眼" to "ag", "鸣潮" to "wuwa", "绝区零" to "zzz", "星穹铁道" to "hsr", "MMD 标准" to "mmd")) {
+            tapText(label)
+            assertEquals(id, controller.state.value.style.preset.id)
+            if (id == "zzz") shot("preset_bar")
+        }
+        menu("灯光与画面")
+        tapText("崩坏：星穹铁道")
+        assertEquals("hsr", controller.state.value.style.preset.id)
+        shot("preset_page")
+        tapText("三级")
+        assertEquals("mmd", controller.state.value.style.preset.id)
+        assertEquals(2, controller.state.value.style.cel)
+    }
+
     /** 4.2：地板可以删 / 改 / 加回来，模型有碰撞属性，三渲二；AI 改的画面设置界面跟得上，全部跟着工程存取。 */
     @Test fun floorCollisionAndToonStyle() = guarded("stage42") {
         start()

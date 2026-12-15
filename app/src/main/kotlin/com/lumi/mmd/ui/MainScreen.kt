@@ -1,5 +1,7 @@
 package com.lumi.mmd.ui
 
+import com.lumi.mmd.engine.render.RenderPreset
+
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -401,11 +403,12 @@ private fun HomeChrome(
             }
             if (!empty && lead != null && !wide) {
                 Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 10.dp).glass(20).horizontalScroll(rememberScrollState()).padding(3.dp)) {
-                    for ((label, levels) in listOf("MMD 标准" to 0, "二阶卡通" to 2, "三阶卡通" to 3, "柔和分层" to 6)) {
-                        val active = state.style.cel == levels
+                    for (preset in RenderPreset.values()) {
+                        val label = if (preset == RenderPreset.HSR) "星穹铁道" else preset.title
+                        val active = state.style.cel == 0 && state.style.preset == preset
                         Text(label, Modifier.clip(RoundedCornerShape(50))
                             .background(if (active) ink.accent else Color.Transparent)
-                            .clickable { controller.setCel(levels) }.padding(horizontal = 9.dp, vertical = 7.dp),
+                            .clickable { controller.selectPreset(preset) }.padding(horizontal = 9.dp, vertical = 7.dp),
                             color = if (active) ink.onAccent else ink.text, fontSize = 11.sp, maxLines = 1)
                     }
                 }

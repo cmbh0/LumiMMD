@@ -1,5 +1,7 @@
 package com.lumi.mmd.core
 
+import com.lumi.mmd.engine.render.RenderPreset
+
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -490,7 +492,7 @@ class SceneController(private val context: Context) : McpHost {
             boneRotatable = boneData?.isRotatable ?: true,
             cameraDriven = scene.cameraDriven, cameraKeys = scene.cameraMotion?.camera?.count ?: 0,
             floor = scene.floor.let { f -> FloorUi(f.enabled, f.height, f.grid, f.shadow, f.collide, f.cell, f.color.toList()) },
-            style = renderer.settings.let { s -> StyleUi(s.celBands, s.edgeAll, s.rim, !s.styleIsDefault) },
+            style = renderer.settings.let { s -> StyleUi(s.celBands, s.edgeAll, s.rim, !s.styleIsDefault, s.preset) },
         )
     }
 
@@ -699,6 +701,10 @@ class SceneController(private val context: Context) : McpHost {
     fun addDefaultFloor() = editFloor { it.reset() }
 
     // ---- 画风 ----
+    fun selectPreset(preset: RenderPreset) = post {
+        renderer.settings.selectPreset(preset)
+        dirty()
+    }
 
     /** 三渲二开关 / 级数（0 = 关）。打开时顺手把「所有模型都描边」带上，关掉时还原。 */
     fun setCel(bands: Int) = post {

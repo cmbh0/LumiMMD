@@ -12,6 +12,7 @@ import java.nio.FloatBuffer
  */
 class ModelGpu(val model: ModelInstance, private val textures: TextureManager, sdefEnabled: Boolean) {
     private val data = model.data
+    internal val surfaces = data.materials.map { Surface.classify(it.name, it.nameEn) }
     var vao = 0
         private set
     private var posVbo = 0

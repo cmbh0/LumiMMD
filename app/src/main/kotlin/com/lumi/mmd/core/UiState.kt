@@ -1,5 +1,7 @@
 package com.lumi.mmd.core
 
+import com.lumi.mmd.engine.render.RenderPreset
+
 /** 界面用的只读快照。渲染线程生成，界面线程读取。 */
 data class ModelUi(
     val id: Int,
@@ -268,6 +270,7 @@ data class StyleUi(
     val rim: Float = 0f,
     /** 有没有哪一项不是默认值（脚本 / AI 改过）。 */
     val custom: Boolean = false,
+    val preset: RenderPreset = RenderPreset.STANDARD,
 )
 
 /** 播放进度等高频变化的数据，单独一个流，避免整个界面跟着重组。 */

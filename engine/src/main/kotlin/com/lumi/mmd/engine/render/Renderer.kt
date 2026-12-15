@@ -43,6 +43,15 @@ class RenderSettings {
     // ---- 画风（三渲二等）：脚本和 MCP 可以改；跟着工程一起保存 ----
     /** 三渲二：光照分成几级（1 = 亮 / 暗两种颜色，2 = 多一级中间色 ...）；0 = 关，用模型自己的 toon 和普通光照。 */
     @Volatile var celBands = 0
+        set(value) { field = value; preset = RenderPreset.STANDARD }
+    @Volatile var preset = RenderPreset.STANDARD
+        private set
+
+    fun selectPreset(value: RenderPreset) {
+        celBands = 0
+        preset = value
+    }
+
     /** 明暗交界线的柔和度：0 = 一刀切，1 = 完全平滑。 */
     @Volatile var celSoftness = 0.04f
     /** 交界线往哪边挪：正 = 亮的地方更多，负 = 暗的地方更多（-1..1）。 */
@@ -80,7 +89,7 @@ class RenderSettings {
 
     /** 只抄画风那一组（跟着工程保存的那些）。 */
     fun copyStyleTo(d: RenderSettings) {
-        d.celBands = celBands; d.celSoftness = celSoftness; d.celShift = celShift; d.celSpecular = celSpecular
+        d.celBands = celBands; d.preset = preset; d.celSoftness = celSoftness; d.celShift = celShift; d.celSpecular = celSpecular
         System.arraycopy(shadeColor, 0, d.shadeColor, 0, 3); d.specular = specular
         System.arraycopy(rimColor, 0, d.rimColor, 0, 4); System.arraycopy(edgeColor, 0, d.edgeColor, 0, 4)
         d.edgeAll = edgeAll; d.contrast = contrast; d.posterize = posterize
@@ -105,6 +114,7 @@ class RenderSettings {
     fun styleToMap(): LinkedHashMap<String, Any?> {
         val o = LinkedHashMap<String, Any?>()
         val d = DEFAULTS
+        if (preset != RenderPreset.STANDARD) o["materialPreset"] = preset.id
         if (celBands != d.celBands) o["cel"] = celBands
         if (celSoftness != d.celSoftness) o["celSoft"] = celSoftness
         if (celShift != d.celShift) o["celShift"] = celShift
@@ -128,6 +138,7 @@ class RenderSettings {
         fun f(k: String, d: Float) = (o[k] as? Number)?.toFloat()?.takeIf { !it.isNaN() } ?: d
         fun arr(k: String, dst: FloatArray) { val l = o[k] as? List<*> ?: return; for (i in dst.indices) (l.getOrNull(i) as? Number)?.let { dst[i] = it.toFloat().coerceIn(0f, 4f) } }
         celBands = f("cel", 0f).toInt().coerceIn(0, 8)
+        if (celBands == 0) preset = RenderPreset.values().firstOrNull { it.id == o["materialPreset"] } ?: RenderPreset.STANDARD
         celSoftness = f("celSoft", celSoftness).coerceIn(0f, 1f)
         celShift = f("celShift", 0f).coerceIn(-1f, 1f)
         celSpecular = f("celSpecular", 0f).coerceIn(0f, 4f)
@@ -742,8 +753,22 @@ class Renderer {
         GLES30.glUniform3f(p.uEmissive, md.emissive[0], md.emissive[1], md.emissive[2])
         val shading = if (st.fxShading >= 0) st.fxShading else md.shading
         GLES30.glUniform1i(p.uShading, shading)
-        val bands = if (st.fxCel >= 0) st.fxCel else s.celBands
-        GLES30.glUniform4f(p.uCel, bands.toFloat(), s.celSoftness, s.celShift, s.celSpecular)
+        // Explicit material overrides from scripts take priority. Rebind every material
+        // in preset mode so a previous mesh's rim or shadow cannot leak to the next.
+        val active = s.preset != RenderPreset.STANDARD
+        val ramp = if (active && st.fxCel < 0 && shading != 2) s.preset.ramp(g.surfaces[i]) else null
+        if (ramp != null) {
+            GLES30.glUniform4f(p.uCel, ramp.bands.toFloat(), ramp.soft, ramp.shift, ramp.spec)
+            GLES30.glUniform3f(p.uShadeColor, ramp.r, ramp.g, ramp.b)
+            GLES30.glUniform1f(p.uRim, (s.rim + ramp.rim).coerceAtMost(1f))
+        } else {
+            val bands = if (st.fxCel >= 0) st.fxCel else s.celBands
+            GLES30.glUniform4f(p.uCel, bands.toFloat(), s.celSoftness, s.celShift, s.celSpecular)
+            if (active) {
+                GLES30.glUniform3f(p.uShadeColor, s.shadeColor[0], s.shadeColor[1], s.shadeColor[2])
+                GLES30.glUniform1f(p.uRim, s.rim)
+            }
+        }
         GLES30.glUniform1f(p.uAlphaCutoff, if (md.alphaMode == MaterialData.ALPHA_MASK) md.alphaCutoff else 0.004f)
         val receive = shadowActive && m.receiveShadow && md.receiveShadow
         GLES30.glUniform1f(p.uShadowStrength, if (receive) s.shadowStrength else 0f)
